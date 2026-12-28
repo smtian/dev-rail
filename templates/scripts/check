@@ -246,9 +246,11 @@ def main(argv: list[str] | None = None) -> int:
     for label, cmd in checks:
         if cmd is None:
             skipped.append(label)
-        elif not (shutil.which(cmd[0]) or Path(cmd[0]).is_file()):
+            continue
+        resolved = shutil.which(cmd[0]) or (cmd[0] if Path(cmd[0]).is_file() else None)
+        if not resolved:
             skipped.append(f"{label} requires {cmd[0]}")
-        elif subprocess.run(cmd, cwd=str(ROOT)).returncode:
+        elif subprocess.run([resolved, *cmd[1:]], cwd=str(ROOT)).returncode:
             errs.append(f"{label} failed")
         else:
             print(f"[PASS] {label}")
