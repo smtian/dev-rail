@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import importlib.util
 import json
 import os
@@ -22,6 +23,7 @@ DOC_BUDGETS = {
     "docs/LESSONS.md": 80,
 }
 CUSTOM_CHECKS: list[list[str]] = []
+IGNORE_SAFETY_PATHS: list[str] = []
 # -----------------------------
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -112,11 +114,28 @@ def check_docs(strict: bool) -> list[str]:
     return errs
 
 
+def is_safety_ignored(rel: str) -> bool:
+    patterns = globals().get("IGNORE_SAFETY_PATHS", [])
+    return any(fnmatch.fnmatch(rel, pat) or rel == pat for pat in patterns)
+
+
+def find_venv_tool(name: str) -> str | None:
+    scripts_dir = ROOT / ".venv" / ("Scripts" if os.name == "nt" else "bin")
+    candidates = [f"{name}.exe", f"{name}.cmd", name] if os.name == "nt" else [name]
+    for cand in candidates:
+        tool = scripts_dir / cand
+        if tool.is_file():
+            return str(tool)
+    return None
+
+
 def check_git_safety(staged) -> list[str]:
     errs: list[str] = []
     max_bytes = MAX_FILE_MB * 1024 * 1024
     for fp, size, data in git_files(staged):
         rel = fp.as_posix()
+        if is_safety_ignored(rel):
+            continue
         name = fp.name
         if name == ".env" or (name.startswith(".env.") and name not in {".env.example", ".env.template"}):
             errs.append(f"Blocked env/secret file: {rel}")
@@ -132,15 +151,19 @@ def check_git_safety(staged) -> list[str]:
     return errs
 
 
-def project_checks():
+def project_checks(errs: list[str]):
     if (ROOT / "pyproject.toml").exists():
-        if shutil.which("ruff"):
-            yield "ruff", ["ruff", "check", "."]
+        ruff = find_venv_tool("ruff") or shutil.which("ruff")
+        if ruff:
+            yield "ruff", [ruff, "check", "."]
         if (ROOT / "tests").is_dir():
+            venv_pytest = find_venv_tool("pytest")
             if (ROOT / "uv.lock").exists() and shutil.which("uv"):
                 yield "pytest", ["uv", "run", "pytest", "-q"]
             elif (ROOT / "pixi.toml").exists() and shutil.which("pixi"):
                 yield "pytest", ["pixi", "run", "pytest", "-q"]
+            elif venv_pytest:
+                yield "pytest", [venv_pytest, "-q"]
             elif importlib.util.find_spec("pytest") is not None:
                 yield "pytest", [sys.executable, "-m", "pytest", "-q"]
             else:
@@ -165,13 +188,26 @@ raise SystemExit(not unittest.TextTestRunner().run(suite).wasSuccessful())
         yield "go test", ["go", "test", "./..."]
 
     if (ROOT / "package.json").exists():
-        pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
-        scripts = pkg.get("scripts", {})
-        pm = "pnpm" if (ROOT / "pnpm-lock.yaml").exists() else "npm"
-        for key in ("lint", "check", "test"):
-            val = scripts.get(key, "")
-            if val and "no test specified" not in val:
-                yield f"{pm} {key}", [pm, "run", key]
+        try:
+            pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            errs.append(f"Invalid JSON in package.json: {exc.msg} (line {exc.lineno})")
+            pkg = None
+        if isinstance(pkg, dict):
+            scripts = pkg.get("scripts", {})
+            if isinstance(scripts, dict):
+                if (ROOT / "pnpm-lock.yaml").exists():
+                    pm = "pnpm"
+                elif (ROOT / "yarn.lock").exists():
+                    pm = "yarn"
+                elif (ROOT / "bun.lock").exists() or (ROOT / "bun.lockb").exists():
+                    pm = "bun"
+                else:
+                    pm = "npm"
+                for key in ("lint", "check", "test"):
+                    val = scripts.get(key, "")
+                    if val and "no test specified" not in val:
+                        yield f"{pm} {key}", [pm, "run", key]
 
     for cmd in CUSTOM_CHECKS:
         yield cmd[0], cmd
@@ -197,19 +233,20 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.fast:
         checks = []
-        if shutil.which("ruff"):
+        ruff = find_venv_tool("ruff") or shutil.which("ruff")
+        if ruff:
             py = [str(p) for p, _ in staged if p.suffix == ".py" and (ROOT / p).is_file()]
             if py:
-                checks.append(("ruff (working tree)", ["ruff", "check", "--", *py]))
+                checks.append(("ruff (working tree)", [ruff, "check", "--", *py]))
     else:
-        checks = list(project_checks())
+        checks = list(project_checks(errs))
         if not checks:
             skipped.append("No project checks detected. Configure CUSTOM_CHECKS in scripts/check")
 
     for label, cmd in checks:
         if cmd is None:
             skipped.append(label)
-        elif not shutil.which(cmd[0]):
+        elif not (shutil.which(cmd[0]) or Path(cmd[0]).is_file()):
             skipped.append(f"{label} requires {cmd[0]}")
         elif subprocess.run(cmd, cwd=str(ROOT)).returncode:
             errs.append(f"{label} failed")

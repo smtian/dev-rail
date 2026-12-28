@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 INIT_PY = ROOT / "init.py"
+
+
+def check_cmd(repo: Path, *args: str) -> list[str]:
+    return [sys.executable, str(repo / "scripts" / "check"), *args]
 
 
 def run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -61,7 +66,7 @@ class DevGuidanceTests(unittest.TestCase):
             hooks_path = run(["git", "config", "--get", "core.hooksPath"], repo)
             self.assertEqual(hooks_path.stdout.strip(), ".githooks")
 
-            self.assertEqual(run([str(repo / "scripts/check")], repo).returncode, 0)
+            self.assertEqual(run(check_cmd(repo), repo).returncode, 0)
 
             run(["git", "add", "."], repo)
             commit = run(["git", "commit", "-m", "chore: init"], repo)
@@ -115,7 +120,7 @@ class DevGuidanceTests(unittest.TestCase):
             # Fix AGENTS.md, break a link in docs/DESIGN.md
             run([sys.executable, str(INIT_PY), str(repo), "--force"], ROOT)
             (repo / "docs/DESIGN.md").write_text("# Design\nSee [missing](NO_SUCH_FILE.md).\n", encoding="utf-8")
-            res = run([str(repo / "scripts/check"), "--fast"], repo)
+            res = run(check_cmd(repo, "--fast"), repo)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("Broken link", res.stderr)
 
@@ -129,7 +134,7 @@ class DevGuidanceTests(unittest.TestCase):
             # Block .env
             (repo / ".env").write_text("SECRET=123\n", encoding="utf-8")
             run(["git", "add", ".env"], repo)
-            res = run([str(repo / "scripts/check"), "--fast"], repo)
+            res = run(check_cmd(repo, "--fast"), repo)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("Blocked env/secret file", res.stderr)
             run(["git", "rm", "-f", "--cached", ".env"], repo)
@@ -138,7 +143,7 @@ class DevGuidanceTests(unittest.TestCase):
             # Block private key
             (repo / "key.txt").write_text("-----BEGIN RSA PRIVATE KEY-----\nabc\n", encoding="utf-8")
             run(["git", "add", "key.txt"], repo)
-            res = run([str(repo / "scripts/check"), "--fast"], repo)
+            res = run(check_cmd(repo, "--fast"), repo)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("private key", res.stderr)
             run(["git", "rm", "-f", "--cached", "key.txt"], repo)
@@ -147,7 +152,7 @@ class DevGuidanceTests(unittest.TestCase):
             # Block >5 MB file
             (repo / "big.bin").write_bytes(b"\x00" * (6 * 1024 * 1024))
             run(["git", "add", "big.bin"], repo)
-            res = run([str(repo / "scripts/check"), "--fast"], repo)
+            res = run(check_cmd(repo, "--fast"), repo)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("exceeds 5 MB", res.stderr)
             run(["git", "rm", "-f", "--cached", "big.bin"], repo)
@@ -157,7 +162,7 @@ class DevGuidanceTests(unittest.TestCase):
             (repo / "data").mkdir()
             (repo / "data/sample.fastq.gz").write_bytes(b"fakegz")
             run(["git", "add", "data/sample.fastq.gz"], repo)
-            res = run([str(repo / "scripts/check"), "--fast"], repo)
+            res = run(check_cmd(repo, "--fast"), repo)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("Blocked raw bio/checkpoint file", res.stderr)
             run(["git", "rm", "-f", "--cached", "data/sample.fastq.gz"], repo)
@@ -167,7 +172,7 @@ class DevGuidanceTests(unittest.TestCase):
             (repo / "tests/fixtures").mkdir(parents=True)
             (repo / "tests/fixtures/tiny.fastq.gz").write_bytes(b"fakegz")
             run(["git", "add", "tests/fixtures/tiny.fastq.gz"], repo)
-            res = run([str(repo / "scripts/check"), "--fast"], repo)
+            res = run(check_cmd(repo, "--fast"), repo)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
     def test_existing_hooks_and_check_are_preserved(self) -> None:
@@ -222,7 +227,7 @@ class DevGuidanceTests(unittest.TestCase):
             repo = Path(tmp)
             init_git(repo)
             self.assertEqual(run([sys.executable, str(INIT_PY)], repo).returncode, 0)
-            path = repo / "key\nwith spaces.txt"
+            path = repo / ("key with spaces.txt" if os.name == "nt" else "key\nwith spaces.txt")
             marker = "-----BEGIN RSA PRIVATE KEY-----\n"
             path.write_text(marker)
             self.assertEqual(run(["git", "add", path.name], repo).returncode, 0)
@@ -234,7 +239,7 @@ class DevGuidanceTests(unittest.TestCase):
             path.write_text(marker)
             commit = run(["git", "commit", "-m", "safe"], repo)
             self.assertEqual(commit.returncode, 0, commit.stderr)
-            full = run(["./scripts/check"], repo)
+            full = run(check_cmd(repo), repo)
             self.assertNotEqual(full.returncode, 0)
             self.assertIn("private key", full.stderr)
 
@@ -243,28 +248,28 @@ class DevGuidanceTests(unittest.TestCase):
             repo = Path(tmp)
             init_git(repo)
             self.assertEqual(run([sys.executable, str(INIT_PY)], repo).returncode, 0)
-            full = run(["./scripts/check"], repo)
+            full = run(check_cmd(repo), repo)
             self.assertEqual(full.returncode, 0)
             self.assertIn("[PARTIAL]", full.stdout)
             self.assertIn("[SKIP]", full.stdout)
             self.assertNotIn("[PASS]", full.stdout)
-            strict = run(["./scripts/check", "--strict"], repo)
+            strict = run(check_cmd(repo, "--strict"), repo)
             self.assertNotEqual(strict.returncode, 0)
             self.assertIn("No project checks", strict.stdout)
 
             (repo / "tests").mkdir()
             case = repo / "tests/test_example.py"
             case.write_text("def test_example(): pass\n")
-            empty = run(["./scripts/check"], repo)
+            empty = run(check_cmd(repo), repo)
             self.assertNotEqual(empty.returncode, 0)
             self.assertIn("No unittest cases", empty.stderr)
             case.write_text("import unittest\nclass Example(unittest.TestCase):\n    def test_ok(self): pass\n")
-            todo_fail = run(["./scripts/check", "--strict"], repo)
+            todo_fail = run(check_cmd(repo, "--strict"), repo)
             self.assertNotEqual(todo_fail.returncode, 0)
             self.assertIn("TODO placeholders", todo_fail.stderr)
             agents = repo / "AGENTS.md"
             agents.write_text(agents.read_text().replace("TODO:", "Done:"), encoding="utf-8")
-            passed = run(["./scripts/check", "--strict"], repo)
+            passed = run(check_cmd(repo, "--strict"), repo)
             self.assertEqual(passed.returncode, 0, passed.stderr)
             self.assertIn("[PASS] unittest", passed.stdout)
 
@@ -286,7 +291,7 @@ class DevGuidanceTests(unittest.TestCase):
             (repo / "pyproject.toml").write_text("[project]\nname = 'py-proj'\n", encoding="utf-8")
             (repo / "tests").mkdir()
             (repo / "tests/test_fail.py").write_text("def test_boom():\n    assert 1 == 2\n", encoding="utf-8")
-            res = run([str(repo / "scripts/check"), "--strict"], repo)
+            res = run(check_cmd(repo, "--strict"), repo)
             self.assertNotEqual(res.returncode, 0)
 
     def test_go_detection(self) -> None:
@@ -305,7 +310,7 @@ class DevGuidanceTests(unittest.TestCase):
                 encoding="utf-8",
             )
             if shutil.which("go"):
-                passed = run(["./scripts/check", "--strict"], repo)
+                passed = run(check_cmd(repo, "--strict"), repo)
                 self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
                 self.assertIn("[PASS] go vet", passed.stdout)
                 self.assertIn("[PASS] go test", passed.stdout)
@@ -313,15 +318,145 @@ class DevGuidanceTests(unittest.TestCase):
                     "package main\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) { t.Fatal(\"boom\") }\n",
                     encoding="utf-8",
                 )
-                failed = run(["./scripts/check"], repo)
+                failed = run(check_cmd(repo), repo)
                 self.assertNotEqual(failed.returncode, 0)
             else:
-                partial = run(["./scripts/check"], repo)
+                partial = run(check_cmd(repo), repo)
                 self.assertEqual(partial.returncode, 0, partial.stdout + partial.stderr)
                 self.assertIn("[SKIP] go vet requires go", partial.stdout)
                 self.assertIn("[SKIP] go test requires go", partial.stdout)
                 self.assertIn("[PARTIAL]", partial.stdout)
-                self.assertNotEqual(run(["./scripts/check", "--strict"], repo).returncode, 0)
+                self.assertNotEqual(run(check_cmd(repo, "--strict"), repo).returncode, 0)
+
+    def test_update_gate_preserves_docs_and_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "upgrade-repo"
+            repo.mkdir()
+            init_git(repo)
+            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+
+            (repo / "AGENTS.md").write_text("# Custom AGENTS\n", encoding="utf-8")
+            (repo / "docs/DESIGN.md").write_text("# Custom Design\n", encoding="utf-8")
+
+            # Simulate an older scripts/check lacking IGNORE_SAFETY_PATHS and carrying a custom check
+            old_gate = (
+                "#!/usr/bin/env python3\n"
+                "# --- Project Configuration ---\n"
+                "BIO_MODE = True\n"
+                "MAX_FILE_MB = 5\n"
+                "DOC_BUDGETS = {'AGENTS.md': 100}\n"
+                "CUSTOM_CHECKS = [[sys.executable, '-c', 'print(\"custom-ok\")']]\n"
+                "# -----------------------------\n"
+                "# OLD_SENTINEL\n"
+            )
+            (repo / "scripts/check").write_text(old_gate, encoding="utf-8")
+
+            dry = run([sys.executable, str(INIT_PY), str(repo), "--update-gate", "--dry-run"], ROOT)
+            self.assertEqual(dry.returncode, 0, dry.stderr)
+            self.assertIn("update scripts/check", dry.stdout)
+            self.assertIn("OLD_SENTINEL", (repo / "scripts/check").read_text(encoding="utf-8"))
+
+            upgraded = run([sys.executable, str(INIT_PY), str(repo), "--update-gate"], ROOT)
+            self.assertEqual(upgraded.returncode, 0, upgraded.stdout + upgraded.stderr)
+            self.assertEqual((repo / "AGENTS.md").read_text(encoding="utf-8"), "# Custom AGENTS\n")
+            self.assertEqual((repo / "docs/DESIGN.md").read_text(encoding="utf-8"), "# Custom Design\n")
+            new_gate = (repo / "scripts/check").read_text(encoding="utf-8")
+            self.assertNotIn("OLD_SENTINEL", new_gate)
+            self.assertIn("BIO_MODE = True", new_gate)
+            self.assertIn("custom-ok", new_gate)
+
+            full = run(check_cmd(repo), repo)
+            self.assertEqual(full.returncode, 0, full.stdout + full.stderr)
+            self.assertIn("custom-ok", full.stdout)
+
+            # Refuse when configuration markers are missing unless --force is passed
+            (repo / "scripts/check").write_text("#!/usr/bin/env python3\nprint('custom')\n", encoding="utf-8")
+            refused = run([sys.executable, str(INIT_PY), str(repo), "--update-gate"], ROOT)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("no DevRail configuration block", refused.stderr)
+
+            forced = run([sys.executable, str(INIT_PY), str(repo), "--update-gate", "--force"], ROOT)
+            self.assertEqual(forced.returncode, 0, forced.stdout + forced.stderr)
+            self.assertEqual((repo / "AGENTS.md").read_text(encoding="utf-8"), "# Custom AGENTS\n")
+            self.assertIn("# --- Project Configuration ---", (repo / "scripts/check").read_text(encoding="utf-8"))
+
+    def test_version_output_and_non_git_fallback(self) -> None:
+        res = run([sys.executable, str(INIT_PY), "--version"], ROOT)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue(res.stdout.strip().startswith("DevRail 0.1.0"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            standalone = Path(tmp) / "init.py"
+            shutil.copy(INIT_PY, standalone)
+            res_nogit = run([sys.executable, str(standalone), "--version"], Path(tmp))
+            self.assertEqual(res_nogit.returncode, 0, res_nogit.stderr)
+            self.assertEqual(res_nogit.stdout.strip(), "DevRail 0.1.0")
+
+    def test_node_package_managers_and_invalid_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "node-proj"
+            repo.mkdir()
+            init_git(repo)
+            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+
+            (repo / "package.json").write_text("{invalid json", encoding="utf-8")
+            bad = run(check_cmd(repo), repo)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("Invalid JSON in package.json", bad.stderr)
+            self.assertNotIn("Traceback", bad.stderr)
+
+            (repo / "package.json").write_text('{"scripts": {"test": "echo ok"}}', encoding="utf-8")
+            for lockfile, expected_pm in (("yarn.lock", "yarn"), ("bun.lock", "bun"), ("pnpm-lock.yaml", "pnpm")):
+                for lf in ("yarn.lock", "bun.lock", "pnpm-lock.yaml"):
+                    p = repo / lf
+                    if p.exists():
+                        p.unlink()
+                (repo / lockfile).write_text("", encoding="utf-8")
+                res = run(check_cmd(repo), repo)
+                combined = res.stdout + res.stderr
+                self.assertIn(f"{expected_pm} test", combined)
+
+    def test_ignore_safety_paths_and_venv_detection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "safety-venv"
+            repo.mkdir()
+            init_git(repo)
+            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+
+            fixture = repo / "tests" / "fixtures" / "fake.pem"
+            fixture.parent.mkdir(parents=True)
+            fixture.write_text("-----BEGIN RSA PRIVATE KEY-----\nfake\n", encoding="utf-8")
+            run(["git", "add", "tests/fixtures/fake.pem"], repo)
+            blocked = run(check_cmd(repo, "--fast"), repo)
+            self.assertNotEqual(blocked.returncode, 0)
+            self.assertIn("private key", blocked.stderr)
+
+            gate = repo / "scripts" / "check"
+            gate.write_text(
+                gate.read_text(encoding="utf-8").replace(
+                    "IGNORE_SAFETY_PATHS: list[str] = []",
+                    'IGNORE_SAFETY_PATHS: list[str] = ["tests/fixtures/*.pem"]',
+                ),
+                encoding="utf-8",
+            )
+            allowed = run(check_cmd(repo, "--fast"), repo)
+            self.assertEqual(allowed.returncode, 0, allowed.stdout + allowed.stderr)
+
+            # Verify .venv pytest auto-detection
+            (repo / "pyproject.toml").write_text("[project]\nname = 'venv-demo'\n", encoding="utf-8")
+            venv_dir = repo / ".venv" / ("Scripts" if os.name == "nt" else "bin")
+            venv_dir.mkdir(parents=True)
+            if os.name == "nt":
+                fake_pytest = venv_dir / "pytest.cmd"
+                fake_pytest.write_text("@echo off\r\necho venv-pytest-ran\r\n", encoding="utf-8")
+            else:
+                fake_pytest = venv_dir / "pytest"
+                fake_pytest.write_text("#!/bin/sh\necho venv-pytest-ran\n", encoding="utf-8")
+                fake_pytest.chmod(fake_pytest.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            res = run(check_cmd(repo), repo)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn("venv-pytest-ran", res.stdout)
+            self.assertIn("[PASS] pytest", res.stdout)
 
 
 if __name__ == "__main__":

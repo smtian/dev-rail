@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 
+@unittest.skipIf(os.name == "nt", "POSIX symlink and shell wrapper lifecycle tests")
 class ManageTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

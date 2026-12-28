@@ -14,7 +14,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 TEMPLATES = ROOT / "templates"
+VERSION = "0.1.0"
 MANAGED_MARKERS = ("# devrail-managed", ":: devrail-managed")
+CONFIG_START = "# --- Project Configuration ---"
+CONFIG_END = "# -----------------------------"
 
 BIO_DOC_LINE = "- `docs/EXPERIMENTS.md` — Reproducible benchmark & algorithm evaluation ledger.\n"
 
@@ -77,6 +80,31 @@ def git(*args: str) -> str:
     return subprocess.check_output(["git", "-C", str(ROOT), *args], text=True).strip()
 
 
+def version_string() -> str:
+    try:
+        sha = git("rev-parse", "--short", "HEAD")
+    except (OSError, subprocess.CalledProcessError):
+        return f"DevRail {VERSION}"
+    return f"DevRail {VERSION} ({sha})" if sha else f"DevRail {VERSION}"
+
+
+def extract_config_block(text: str) -> str | None:
+    start = text.find(CONFIG_START)
+    if start == -1:
+        return None
+    end = text.find(CONFIG_END, start + len(CONFIG_START))
+    if end == -1:
+        return None
+    return text[start : end + len(CONFIG_END)]
+
+
+def replace_config_block(template_text: str, config_block: str) -> str:
+    existing = extract_config_block(template_text)
+    if existing is None:
+        raise RuntimeError("Template scripts/check is missing configuration markers.")
+    return template_text.replace(existing, config_block, 1)
+
+
 def current_branch() -> str:
     res = subprocess.run(
         ["git", "-C", str(ROOT), "symbolic-ref", "--quiet", "--short", "HEAD"],
@@ -134,7 +162,7 @@ def manage(action: str) -> None:
         git("fetch", "origin", "main")
         git("merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD")
         git("merge", "--ff-only", "FETCH_HEAD")
-        print("DevRail " + git("rev-parse", "--short", "HEAD"))
+        print(version_string())
         return
     if git("for-each-ref", "--format=%(refname)", "refs/heads", "refs/stash") != "refs/heads/main":
         sys.exit("Refusing to remove local branches or stashes.")
@@ -159,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
             sys.exit(f"DevRail {argv[0]} failed: {error}")
         return 0
     if argv == ["--version"]:
-        print("DevRail " + git("rev-parse", "--short", "HEAD"))
+        print(version_string())
         return 0
     parser = argparse.ArgumentParser(
         epilog="Manage: devr --version | devr update | devr uninstall [--purge]",
@@ -169,6 +197,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("target", nargs="?", default=".", help="Target directory (default: .)")
     parser.add_argument("--bio", action="store_true", help="Enable computational biology invariants and guards")
     parser.add_argument("--ci", action="store_true", help="Add .github/workflows/ci.yml running ./scripts/check --strict")
+    parser.add_argument(
+        "--update-gate",
+        action="store_true",
+        help="Update scripts/check (and existing .githooks/pre-commit) while preserving docs and config",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Preview actions without modifying files")
     parser.add_argument("--force", action="store_true", help="Overwrite existing files")
     args = parser.parse_args(argv)
@@ -184,6 +217,45 @@ def main(argv: list[str] | None = None) -> int:
         "{{BIO_INVARIANTS}}": BIO_INVARIANTS if args.bio else "",
         "{{BIO_MODE}}": "True" if args.bio else "False",
     }
+
+    if args.update_gate:
+        check_bin = target / "scripts" / "check"
+        hook_bin = target / ".githooks" / "pre-commit"
+        if check_bin.is_symlink() or not is_within(check_bin.resolve(), target):
+            parser.error(f"Refusing to write through a symlink: {check_bin}")
+        if not check_bin.is_file():
+            sys.exit("No existing scripts/check found. Run `devr` to initialize the project first.")
+        update_hook = hook_bin.exists() or hook_bin.is_symlink()
+        if update_hook and (hook_bin.is_symlink() or not is_within(hook_bin.resolve(), target)):
+            parser.error(f"Refusing to write through a symlink: {hook_bin}")
+
+        old_text = check_bin.read_text(encoding="utf-8")
+        config_block = extract_config_block(old_text)
+        if config_block is None and not args.force:
+            sys.exit(
+                "Existing scripts/check has no DevRail configuration block. "
+                "Review manually or pass --update-gate --force to reset it."
+            )
+        rendered_check = render((TEMPLATES / "scripts" / "check").read_text(encoding="utf-8"), mapping)
+        if config_block is not None and not args.force:
+            rendered_check = replace_config_block(rendered_check, config_block)
+
+        print("update scripts/check")
+        if update_hook:
+            print("update .githooks/pre-commit")
+        if args.dry_run:
+            print("dry-run complete (no files written)")
+            return 0
+
+        check_bin.write_text(rendered_check, encoding="utf-8")
+        check_bin.chmod(check_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        if update_hook:
+            hook_content = render((TEMPLATES / "githooks" / "pre-commit").read_text(encoding="utf-8"), mapping)
+            hook_bin.write_text(hook_content, encoding="utf-8")
+            hook_bin.chmod(hook_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+        res = subprocess.run([sys.executable, str(check_bin), "--fast"], cwd=str(target), check=False)
+        return res.returncode
 
     files: list[tuple[Path, Path, bool]] = [
         (TEMPLATES / "AGENTS.md", target / "AGENTS.md", False),
