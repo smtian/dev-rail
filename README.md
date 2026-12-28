@@ -6,7 +6,7 @@ Give coding agents one short rulebook and one verification command. Define succe
 
 Use Python 3.7+ and Git (Linux, macOS, WSL, or Windows with PowerShell/Git Bash). The initializer and gate use the Python standard library. Project checks use your project's tools.
 
-Install or update `devr` from the latest `main` branch. [Review the installer](https://senmao.org/devr.py) before running it.
+Install or update `devr` from the latest `main` branch. [Review the installer](scripts/install.py) before running it (`https://senmao.org/devr.py` delegates to `scripts/install.py` on `main`).
 
 ```sh
 curl -fsSL https://senmao.org/devr.py | python3 -
