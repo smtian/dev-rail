@@ -43,7 +43,7 @@ def staged_files():
     raw = subprocess.check_output([
         "git", "diff", "--cached", "--raw", "-z", "--no-abbrev", "--no-renames",
         "--relative", "--diff-filter=AMT",
-    ], cwd=ROOT)
+    ], cwd=str(ROOT))
     records = iter(raw.split(b"\0")[:-1])
     for meta, path in zip(records, records):
         _, mode, _, oid, _ = meta.split()
@@ -56,17 +56,17 @@ def git_files(staged):
         if not staged:
             return
         sizes = subprocess.check_output(
-            ["git", "cat-file", "--batch-check=%(objectsize)"], cwd=ROOT,
+            ["git", "cat-file", "--batch-check=%(objectsize)"], cwd=str(ROOT),
             input=b"".join(oid + b"\n" for _, oid in staged),
         )
         for (path, oid), size in zip(staged, map(int, sizes.splitlines())):
             data = b""
             if size <= SCAN_LIMIT:
-                data = subprocess.check_output(["git", "cat-file", "blob", oid], cwd=ROOT)
+                data = subprocess.check_output(["git", "cat-file", "blob", oid], cwd=str(ROOT))
             yield path, size, data
         return
 
-    paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
+    paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=str(ROOT))
     for name in paths.split(b"\0")[:-1]:
         path = Path(os.fsdecode(name))
         fp = ROOT / path
@@ -187,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     errs = check_docs(args.strict)
     skipped = []
     staged = []
-    git = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=ROOT, capture_output=True)
+    git = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=str(ROOT), capture_output=True)
     if git.stdout.strip() == b"true":
         if args.fast:
             staged = list(staged_files())
@@ -211,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
             skipped.append(label)
         elif not shutil.which(cmd[0]):
             skipped.append(f"{label} requires {cmd[0]}")
-        elif subprocess.run(cmd, cwd=ROOT).returncode:
+        elif subprocess.run(cmd, cwd=str(ROOT)).returncode:
             errs.append(f"{label} failed")
         else:
             print(f"[PASS] {label}")

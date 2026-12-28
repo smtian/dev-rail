@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import os
 import shutil
 import stat
 import subprocess
@@ -13,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 TEMPLATES = ROOT / "templates"
+MANAGED_MARKERS = ("# devrail-managed", ":: devrail-managed")
 
 BIO_DOC_LINE = "- `docs/EXPERIMENTS.md` — Reproducible benchmark & algorithm evaluation ledger.\n"
 
@@ -33,21 +35,37 @@ def render(text: str, mapping: dict[str, str]) -> str:
     return text
 
 
+def is_within(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
 def hook_action(target: Path) -> str:
     """Keep existing hook setups intact, including those inherited from a parent repo."""
-    res = subprocess.run(
-        ["git", "-C", str(target), "rev-parse", "--show-toplevel"],
-        capture_output=True, text=True,
-    )
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(target), "rev-parse", "--show-toplevel"],
+            capture_output=True, text=True,
+        )
+    except FileNotFoundError:
+        return "write"
     if res.returncode:
         return "write"
     if Path(res.stdout.rstrip("\n")).resolve() != target:
         return "skip"
-    git = ["git", "-C", str(target)]
-    if subprocess.run([*git, "config", "--get", "core.hooksPath"], capture_output=True).returncode != 1:
+    git_cmd = ["git", "-C", str(target)]
+    if subprocess.run([*git_cmd, "config", "--get", "core.hooksPath"], capture_output=True).returncode != 1:
         return "skip"
-    hooks = subprocess.check_output([*git, "rev-parse", "--git-path", "hooks"], text=True)
-    for folder in (target / hooks.rstrip("\n"), target / ".githooks"):
+    hooks_res = subprocess.run([*git_cmd, "rev-parse", "--git-path", "hooks"], capture_output=True, text=True)
+    if hooks_res.returncode == 0:
+        hooks_path = target / hooks_res.stdout.rstrip("\n")
+    else:
+        git_dir = subprocess.check_output([*git_cmd, "rev-parse", "--git-dir"], text=True).rstrip("\n")
+        hooks_path = (target / git_dir) / "hooks"
+    for folder in (hooks_path, target / ".githooks"):
         if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
             return "skip"
         if folder.exists() and any(not p.name.endswith(".sample") for p in folder.iterdir()):
@@ -59,14 +77,58 @@ def git(*args: str) -> str:
     return subprocess.check_output(["git", "-C", str(ROOT), *args], text=True).strip()
 
 
+def current_branch() -> str:
+    res = subprocess.run(
+        ["git", "-C", str(ROOT), "symbolic-ref", "--quiet", "--short", "HEAD"],
+        capture_output=True, text=True,
+    )
+    return res.stdout.strip() if res.returncode == 0 else ""
+
+
+def is_managed_command(path: Path, entry: Path) -> bool:
+    if path.is_symlink():
+        try:
+            target = Path(os.readlink(str(path)))
+        except OSError:
+            return False
+        resolved = (path.parent / target).resolve() if not target.is_absolute() else target.resolve()
+        return resolved == entry.resolve()
+    if not path.is_file():
+        return False
+    try:
+        if path.stat().st_size > 1024:
+            return False
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    candidates = {str(entry), entry.as_posix(), str(entry.resolve()), entry.resolve().as_posix()}
+    return any(marker in text for marker in MANAGED_MARKERS) and any(c in text for c in candidates)
+
+
+def rmtree(path: Path) -> None:
+    def _force_writable(func, target, _exc) -> None:
+        os.chmod(target, stat.S_IWRITE | stat.S_IREAD)
+        func(target)
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(str(path), onexc=_force_writable)
+    else:
+        shutil.rmtree(str(path), onerror=_force_writable)
+
+
 def manage(action: str) -> None:
     link = Path.home() / ".local/bin/devr"
+    cmd_link = Path.home() / ".local/bin/devr.cmd"
     install = Path.home() / ".local/share/dev-rail"
-    if (install.is_symlink() or ROOT != install.resolve() or not link.is_symlink()
-            or link.readlink() != install / "init.py" or not (ROOT / ".git").is_dir()
+    entry = install / "init.py"
+    has_managed_link = is_managed_command(link, entry) or (
+        os.name == "nt" and is_managed_command(cmd_link, entry)
+    )
+    if (install.is_symlink() or ROOT != install.resolve() or not has_managed_link
+            or not (ROOT / ".git").is_dir()
             or git("config", "--get", "remote.origin.url") != "https://github.com/smtian/dev-rail.git"):
         sys.exit("Only the senmao.org installation can be managed here.")
-    if git("branch", "--show-current") != "main" or git("status", "--porcelain", "--ignored"):
+    if current_branch() != "main" or git("status", "--porcelain", "--ignored"):
         sys.exit("Expected a clean main checkout. Preserve your changes first.")
     if action == "update":
         git("fetch", "origin", "main")
@@ -77,8 +139,10 @@ def manage(action: str) -> None:
     if git("for-each-ref", "--format=%(refname)", "refs/heads", "refs/stash") != "refs/heads/main":
         sys.exit("Refusing to remove local branches or stashes.")
     git("merge-base", "--is-ancestor", "HEAD", "origin/main")
-    link.unlink()
-    shutil.rmtree(ROOT)
+    for target_link in (link, cmd_link):
+        if is_managed_command(target_link, entry):
+            target_link.unlink()
+    rmtree(ROOT)
     print("DevRail removed. Project files and hooks are unchanged.")
 
 
@@ -91,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
         command.parse_args(argv[1:])
         try:
             manage(argv[0])
-        except (OSError, subprocess.CalledProcessError) as error:
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
             sys.exit(f"DevRail {argv[0]} failed: {error}")
         return 0
     if argv == ["--version"]:
@@ -143,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
     for _, dst, _ in files:
         if not args.force and (dst.exists() or dst.is_symlink()):
             continue
-        if dst.is_symlink() or not dst.resolve().is_relative_to(target):
+        if dst.is_symlink() or not is_within(dst.resolve(), target):
             parser.error(f"Refusing to write through a symlink: {dst}")
     for src, dst, executable in files:
         rel = dst.relative_to(target)
