@@ -29,6 +29,15 @@ To use a manual checkout instead, run `python3 /path/to/dev-rail/init.py [target
 2. Describe the first contract in `docs/DESIGN.md`. Add a test that exercises it.
 3. Run `./scripts/check --strict` before enabling CI. An empty project reports `PARTIAL` locally until a project check exists.
 
+### Manage the installation
+
+Use `devr --version` to see the Git revision and `devr update` to fast-forward to main.
+Run `devr uninstall` to remove the managed checkout and command link.
+`devr uninstall --purge` has the same effect because DevRail has no global user settings.
+Both leave initialized projects, their files and hooks intact. To initialize directories
+named like commands, use `devr ./update` or `devr ./uninstall`.
+If an older version lacks these commands, rerun the installer first.
+
 ## Existing projects
 
 - By default, existing files stay untouched. The initializer runs `--fast` only on a check script it writes. Review skipped files when adding options later.

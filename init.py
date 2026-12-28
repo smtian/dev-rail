@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import shutil
 import stat
 import subprocess
 import sys
@@ -54,8 +55,50 @@ def hook_action(target: Path) -> str:
     return "enable"
 
 
+def git(*args: str) -> str:
+    return subprocess.check_output(["git", "-C", str(ROOT), *args], text=True).strip()
+
+
+def manage(action: str) -> None:
+    link = Path.home() / ".local/bin/devr"
+    install = Path.home() / ".local/share/dev-rail"
+    if (install.is_symlink() or ROOT != install.resolve() or not link.is_symlink()
+            or link.readlink() != install / "init.py" or not (ROOT / ".git").is_dir()
+            or git("config", "--get", "remote.origin.url") != "https://github.com/smtian/dev-rail.git"):
+        sys.exit("Only the senmao.org installation can be managed here.")
+    if git("branch", "--show-current") != "main" or git("status", "--porcelain", "--ignored"):
+        sys.exit("Expected a clean main checkout. Preserve your changes first.")
+    if action == "update":
+        git("fetch", "origin", "main")
+        git("merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD")
+        git("merge", "--ff-only", "FETCH_HEAD")
+        print("DevRail " + git("rev-parse", "--short", "HEAD"))
+        return
+    if git("for-each-ref", "--format=%(refname)", "refs/heads", "refs/stash") != "refs/heads/main":
+        sys.exit("Refusing to remove local branches or stashes.")
+    git("merge-base", "--is-ancestor", "HEAD", "origin/main")
+    link.unlink()
+    shutil.rmtree(ROOT)
+    print("DevRail removed. Project files and hooks are unchanged.")
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in ("update", "uninstall"):
+        command = argparse.ArgumentParser(prog=f"devr {argv[0]}", allow_abbrev=False)
+        if argv[0] == "uninstall":
+            command.add_argument("--purge", action="store_true", help="No separate user config to remove")
+        command.parse_args(argv[1:])
+        try:
+            manage(argv[0])
+        except (OSError, subprocess.CalledProcessError) as error:
+            sys.exit(f"DevRail {argv[0]} failed: {error}")
+        return 0
+    if argv == ["--version"]:
+        print("DevRail " + git("rev-parse", "--short", "HEAD"))
+        return 0
     parser = argparse.ArgumentParser(
+        epilog="Manage: devr --version | devr update | devr uninstall [--purge]",
         prog="devr",
         description="Initialize minimal, Shift-Left agent guidance in a repository.",
     )
