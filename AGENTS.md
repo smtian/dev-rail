@@ -1,4 +1,4 @@
-# AGENTS.md — dev-guidance
+# AGENTS.md — DevRail
 
 Minimal, Shift-Left template kit and one-command initializer (`init.py`) for guiding AI coding agents.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-check for dev-guidance: template budgets, Markdown links, and unittest suite."""
+"""Self-check for DevRail: template budgets, Markdown links, and unittest suite."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def main() -> int:
     if res.returncode != 0:
         return res.returncode
 
-    print("[PASS] dev-guidance self-check")
+    print("[PASS] DevRail self-check")
     return 0
 
 

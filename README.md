@@ -1,4 +1,4 @@
-# dev-guidance
+# DevRail
 
 Give coding agents one short rulebook and one verification command. Define success before editing, reproduce bugs when feasible, and run focused checks while the change is small. Finish with `./scripts/check`.
 
@@ -6,23 +6,24 @@ Give coding agents one short rulebook and one verification command. Define succe
 
 Use Python 3.9+, Git and a POSIX shell. The initializer and gate use the Python standard library. Project checks use your project's tools.
 
-From this checkout, install an optional shortcut in a directory on your `PATH`:
+Install or update `devr` from the latest `main` branch. [Review the installer](https://senmao.org/devr.py) before running it.
 
 ```sh
-mkdir -p "$HOME/.local/bin"
-ln -s "$PWD/init.py" "$HOME/.local/bin/dev-init"
+curl -fsSL https://senmao.org/devr.py | python3 -
 ```
+
+The installer keeps DevRail in `~/.local/share/dev-rail` and links `~/.local/bin/devr`. Add `~/.local/bin` to your `PATH` if needed. Initialization works offline.
 
 In the target project:
 
 ```sh
 git init                     # New repository only
-dev-init --dry-run           # Preview files and hook configuration
-dev-init                     # Or: dev-init --bio --ci
+devr --dry-run           # Preview files and hook configuration
+devr                     # Or: devr --bio --ci
 ./scripts/check
 ```
 
-Without the shortcut, run `python3 /path/to/dev-guidance/init.py [target]`. The target defaults to the current directory.
+To use a manual checkout instead, run `python3 /path/to/dev-rail/init.py [target]`. The target defaults to the current directory.
 
 1. Fill in the goal and non-goals in `AGENTS.md`. If an agent does not load it automatically, point it there.
 2. Describe the first contract in `docs/DESIGN.md`. Add a test that exercises it.

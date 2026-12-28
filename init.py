@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-command project initializer for dev-guidance."""
+"""One-command project initializer for DevRail."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def hook_action(target: Path) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="dev-init",
+        prog="devr",
         description="Initialize minimal, Shift-Left agent guidance in a repository.",
     )
     parser.add_argument("target", nargs="?", default=".", help="Target directory (default: .)")
