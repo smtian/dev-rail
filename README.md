@@ -51,7 +51,7 @@ If an older version lacks these commands, rerun the installer first.
 | --- | --- |
 | `./scripts/check --fast` | Working-tree docs, safety checks on staged Git blobs, optional Ruff on working copies of staged Python files |
 | `./scripts/check` | Working-tree docs, tracked working files, detected project commands and custom checks |
-| `./scripts/check --strict` | Full checks plus unresolved template markers in `AGENTS.md`. Skips fail the run. |
+| `./scripts/check --strict` | Full checks plus unresolved template markers and `TODO:` placeholders in `AGENTS.md`. Skips fail the run. |
 
 `PASS` means the selected checks passed. `PARTIAL` exits zero and lists skipped checks, such as missing tools or no project commands. `FAIL` exits nonzero. A successful lint command alone does not verify tests.
 
@@ -63,6 +63,7 @@ The gate detects these at runtime. Install dependencies in the environment that 
 
 - **Python** — With `pyproject.toml`, run Ruff if available and pytest for `tests/` via uv, pixi or the current interpreter. Without that manifest, `tests/**/test*.py` triggers unittest discovery. Zero discovered cases fail.
 - **Rust** — With `Cargo.toml`, run Clippy and Cargo tests.
+- **Go** — With `go.mod`, run `go vet ./...` and `go test ./...`.
 - **Node** — Run declared `lint`, `check` and `test` scripts with pnpm for `pnpm-lock.yaml`, otherwise npm. Avoid calling the gate recursively.
 
 For extra commands, edit `CUSTOM_CHECKS` in the generated `scripts/check`. Each entry runs from the project root without a shell. Adjust `project_checks()` to replace an unsuitable default.
@@ -85,7 +86,7 @@ The gate checks these line limits and local Markdown links in `AGENTS.md` and `d
 ## Options
 
 - `--bio` adds scientific conventions and `docs/EXPERIMENTS.md` for reproducible comparisons. Selected raw data and checkpoint formats are blocked except fixtures up to 256 KiB under `tests/fixtures/`.
-- `--ci` adds `.github/workflows/ci.yml` for pull requests and pushes to `main`. It runs the strict gate with conditional Rust and Node setup, pytest for Python projects with tests, optional `requirements-dev.txt` and `npm ci` for npm lockfiles. Adapt dependency setup for your project, especially uv, pixi or pnpm.
+- `--ci` adds `.github/workflows/ci.yml` for pull requests and pushes to `main`. It runs the strict gate with conditional Rust, Go and Node setup, pytest for Python projects with tests, optional `requirements-dev.txt` and `npm ci` for npm lockfiles. Adapt dependency setup for your project, especially uv, pixi or pnpm.
 
 ## Maintaining this kit
 

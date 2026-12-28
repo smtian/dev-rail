@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -258,6 +259,11 @@ class DevGuidanceTests(unittest.TestCase):
             self.assertNotEqual(empty.returncode, 0)
             self.assertIn("No unittest cases", empty.stderr)
             case.write_text("import unittest\nclass Example(unittest.TestCase):\n    def test_ok(self): pass\n")
+            todo_fail = run(["./scripts/check", "--strict"], repo)
+            self.assertNotEqual(todo_fail.returncode, 0)
+            self.assertIn("TODO placeholders", todo_fail.stderr)
+            agents = repo / "AGENTS.md"
+            agents.write_text(agents.read_text().replace("TODO:", "Done:"), encoding="utf-8")
             passed = run(["./scripts/check", "--strict"], repo)
             self.assertEqual(passed.returncode, 0, passed.stderr)
             self.assertIn("[PASS] unittest", passed.stdout)
@@ -282,6 +288,40 @@ class DevGuidanceTests(unittest.TestCase):
             (repo / "tests/test_fail.py").write_text("def test_boom():\n    assert 1 == 2\n", encoding="utf-8")
             res = run([str(repo / "scripts/check"), "--strict"], repo)
             self.assertNotEqual(res.returncode, 0)
+
+    def test_go_detection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "go-proj"
+            repo.mkdir()
+            init_git(repo)
+            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+            agents = repo / "AGENTS.md"
+            agents.write_text(agents.read_text().replace("TODO:", "Done:"), encoding="utf-8")
+            (repo / "go.mod").write_text("module example.com/goproj\n\ngo 1.22\n", encoding="utf-8")
+            (repo / "main.go").write_text("package main\n\nfunc Add(a, b int) int { return a + b }\n", encoding="utf-8")
+            (repo / "main_test.go").write_text(
+                "package main\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n"
+                "\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"bad sum\")\n\t}\n}\n",
+                encoding="utf-8",
+            )
+            if shutil.which("go"):
+                passed = run(["./scripts/check", "--strict"], repo)
+                self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
+                self.assertIn("[PASS] go vet", passed.stdout)
+                self.assertIn("[PASS] go test", passed.stdout)
+                (repo / "main_test.go").write_text(
+                    "package main\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) { t.Fatal(\"boom\") }\n",
+                    encoding="utf-8",
+                )
+                failed = run(["./scripts/check"], repo)
+                self.assertNotEqual(failed.returncode, 0)
+            else:
+                partial = run(["./scripts/check"], repo)
+                self.assertEqual(partial.returncode, 0, partial.stdout + partial.stderr)
+                self.assertIn("[SKIP] go vet requires go", partial.stdout)
+                self.assertIn("[SKIP] go test requires go", partial.stdout)
+                self.assertIn("[PARTIAL]", partial.stdout)
+                self.assertNotEqual(run(["./scripts/check", "--strict"], repo).returncode, 0)
 
 
 if __name__ == "__main__":

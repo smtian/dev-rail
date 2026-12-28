@@ -34,6 +34,7 @@ KEY_RE = re.compile(rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
 FENCE_RE = re.compile(r"```.*?```", re.S)
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+TODO_RE = re.compile(r"\bTODO:")
 SCAN_LIMIT = 1024 * 1024
 
 
@@ -93,6 +94,9 @@ def check_docs(strict: bool) -> list[str]:
         txt = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
         if "{{" in txt:
             errs.append("AGENTS.md contains unfilled template markers ({{...}})")
+        cleaned_agents = INLINE_CODE_RE.sub("", FENCE_RE.sub("", txt))
+        if TODO_RE.search(cleaned_agents):
+            errs.append("AGENTS.md contains unfilled TODO placeholders")
 
     md_files = [ROOT / "AGENTS.md", *(ROOT / "docs").rglob("*.md")]
     for md in md_files:
@@ -155,6 +159,10 @@ raise SystemExit(not unittest.TextTestRunner().run(suite).wasSuccessful())
         yield "cargo clippy", ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"]
         locked = ["--locked"] if (ROOT / "Cargo.lock").exists() else []
         yield "cargo test", ["cargo", "test", *locked]
+
+    if (ROOT / "go.mod").exists():
+        yield "go vet", ["go", "vet", "./..."]
+        yield "go test", ["go", "test", "./..."]
 
     if (ROOT / "package.json").exists():
         pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
