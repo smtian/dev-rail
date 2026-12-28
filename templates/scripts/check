@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Shift-Left repository gate: doc budgets, links, git safety, and auto-detected stack checks."""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+# --- Project Configuration ---
+BIO_MODE = {{BIO_MODE}}
+MAX_FILE_MB = 5
+DOC_BUDGETS = {
+    "AGENTS.md": 100,
+    "docs/STATUS.md": 50,
+    "docs/LESSONS.md": 80,
+}
+CUSTOM_CHECKS: list[list[str]] = []
+# -----------------------------
+
+ROOT = Path(__file__).resolve().parent.parent
+BIO_BLOCKED_EXTS = (
+    ".fastq", ".fq", ".fastq.gz", ".fq.gz", ".bam", ".cram",
+    ".vcf.gz", ".h5ad", ".pt", ".pth", ".ckpt", ".safetensors",
+)
+FIXTURE_MAX_BYTES = 256 * 1024
+KEY_RE = re.compile(rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+FENCE_RE = re.compile(r"```.*?```", re.S)
+INLINE_CODE_RE = re.compile(r"`[^`]*`")
+LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+SCAN_LIMIT = 1024 * 1024
+
+
+def staged_files():
+    # Raw records give the exact staged object ID even for partially staged files.
+    raw = subprocess.check_output([
+        "git", "diff", "--cached", "--raw", "-z", "--no-abbrev", "--no-renames",
+        "--relative", "--diff-filter=AMT",
+    ], cwd=ROOT)
+    records = iter(raw.split(b"\0")[:-1])
+    for meta, path in zip(records, records):
+        _, mode, _, oid, _ = meta.split()
+        if mode.startswith(b"100"):
+            yield Path(os.fsdecode(path)), oid
+
+
+def git_files(staged):
+    if staged is not None:
+        if not staged:
+            return
+        sizes = subprocess.check_output(
+            ["git", "cat-file", "--batch-check=%(objectsize)"], cwd=ROOT,
+            input=b"".join(oid + b"\n" for _, oid in staged),
+        )
+        for (path, oid), size in zip(staged, map(int, sizes.splitlines())):
+            data = b""
+            if size <= SCAN_LIMIT:
+                data = subprocess.check_output(["git", "cat-file", "blob", oid], cwd=ROOT)
+            yield path, size, data
+        return
+
+    paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
+    for name in paths.split(b"\0")[:-1]:
+        path = Path(os.fsdecode(name))
+        fp = ROOT / path
+        if fp.is_symlink() or not fp.is_file():
+            continue
+        size = fp.stat().st_size
+        if size <= SCAN_LIMIT:
+            with fp.open("rb") as f:
+                yield path, size, f.read(SCAN_LIMIT)
+        else:
+            yield path, size, b""
+
+
+def check_docs(strict: bool) -> list[str]:
+    errs: list[str] = []
+    if not (ROOT / "AGENTS.md").exists():
+        errs.append("Missing required AGENTS.md")
+    for rel, limit in DOC_BUDGETS.items():
+        p = ROOT / rel
+        if p.exists():
+            n = len(p.read_text(encoding="utf-8").splitlines())
+            if n > limit:
+                errs.append(f"{rel} is {n} lines (limit: {limit})")
+    if strict and (ROOT / "AGENTS.md").exists():
+        txt = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        if "{{" in txt:
+            errs.append("AGENTS.md contains unfilled template markers ({{...}})")
+
+    md_files = [ROOT / "AGENTS.md", *(ROOT / "docs").rglob("*.md")]
+    for md in md_files:
+        if not md.exists():
+            continue
+        cleaned = INLINE_CODE_RE.sub("", FENCE_RE.sub("", md.read_text(encoding="utf-8")))
+        for raw_target in LINK_RE.findall(cleaned):
+            target = (raw_target.split() or [""])[0].split("#")[0]
+            if not target or target.startswith(("http://", "https://", "mailto:")) or "<" in target or "{{" in target:
+                continue
+            if not (md.parent / target).resolve().exists():
+                errs.append(f"Broken link in {md.relative_to(ROOT)}: {raw_target}")
+    return errs
+
+
+def check_git_safety(staged) -> list[str]:
+    errs: list[str] = []
+    max_bytes = MAX_FILE_MB * 1024 * 1024
+    for fp, size, data in git_files(staged):
+        rel = fp.as_posix()
+        name = fp.name
+        if name == ".env" or (name.startswith(".env.") and name not in {".env.example", ".env.template"}):
+            errs.append(f"Blocked env/secret file: {rel}")
+            continue
+        if size > max_bytes:
+            errs.append(f"File exceeds {MAX_FILE_MB} MB ({size / 1048576:.1f} MB): {rel}")
+        if BIO_MODE and any(name.lower().endswith(ext) for ext in BIO_BLOCKED_EXTS):
+            in_fixtures = rel.startswith("tests/fixtures/")
+            if not (in_fixtures and size <= FIXTURE_MAX_BYTES):
+                errs.append(f"Blocked raw bio/checkpoint file outside small tests/fixtures/: {rel}")
+        if b"\x00" not in data[:4096] and KEY_RE.search(data):
+            errs.append(f"Possible private key detected in {rel}")
+    return errs
+
+
+def project_checks():
+    if (ROOT / "pyproject.toml").exists():
+        if shutil.which("ruff"):
+            yield "ruff", ["ruff", "check", "."]
+        if (ROOT / "tests").is_dir():
+            if (ROOT / "uv.lock").exists() and shutil.which("uv"):
+                yield "pytest", ["uv", "run", "pytest", "-q"]
+            elif (ROOT / "pixi.toml").exists() and shutil.which("pixi"):
+                yield "pytest", ["pixi", "run", "pytest", "-q"]
+            elif importlib.util.find_spec("pytest") is not None:
+                yield "pytest", [sys.executable, "-m", "pytest", "-q"]
+            else:
+                yield "pytest unavailable", None
+    elif any((ROOT / "tests").rglob("test*.py")):
+        # The unittest CLI exits successfully even when discovery finds no tests.
+        yield "unittest", [sys.executable, "-c", """
+import unittest
+suite = unittest.defaultTestLoader.discover("tests")
+if not suite.countTestCases():
+    raise SystemExit("No unittest cases found. Configure the correct runner in scripts/check.")
+raise SystemExit(not unittest.TextTestRunner().run(suite).wasSuccessful())
+"""]
+
+    if (ROOT / "Cargo.toml").exists():
+        yield "cargo clippy", ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"]
+        locked = ["--locked"] if (ROOT / "Cargo.lock").exists() else []
+        yield "cargo test", ["cargo", "test", *locked]
+
+    if (ROOT / "package.json").exists():
+        pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+        scripts = pkg.get("scripts", {})
+        pm = "pnpm" if (ROOT / "pnpm-lock.yaml").exists() else "npm"
+        for key in ("lint", "check", "test"):
+            val = scripts.get(key, "")
+            if val and "no test specified" not in val:
+                yield f"{pm} {key}", [pm, "run", key]
+
+    for cmd in CUSTOM_CHECKS:
+        yield cmd[0], cmd
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run repository Shift-Left checks.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--fast", action="store_true", help="Check docs and staged file safety")
+    mode.add_argument("--strict", action="store_true", help="Fail on skipped checks")
+    args = parser.parse_args(argv)
+
+    errs = check_docs(args.strict)
+    skipped = []
+    staged = []
+    git = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=ROOT, capture_output=True)
+    if git.stdout.strip() == b"true":
+        if args.fast:
+            staged = list(staged_files())
+        errs.extend(check_git_safety(staged if args.fast else None))
+    else:
+        skipped.append("Git safety outside a working tree")
+
+    if args.fast:
+        checks = []
+        if shutil.which("ruff"):
+            py = [str(p) for p, _ in staged if p.suffix == ".py" and (ROOT / p).is_file()]
+            if py:
+                checks.append(("ruff (working tree)", ["ruff", "check", "--", *py]))
+    else:
+        checks = list(project_checks())
+        if not checks:
+            skipped.append("No project checks detected. Configure CUSTOM_CHECKS in scripts/check")
+
+    for label, cmd in checks:
+        if cmd is None:
+            skipped.append(label)
+        elif not shutil.which(cmd[0]):
+            skipped.append(f"{label} requires {cmd[0]}")
+        elif subprocess.run(cmd, cwd=ROOT).returncode:
+            errs.append(f"{label} failed")
+        else:
+            print(f"[PASS] {label}")
+
+    for reason in skipped:
+        print(f"[SKIP] {reason}")
+    for err in errs:
+        print(f"[FAIL] {err}", file=sys.stderr)
+    failed = bool(errs or (args.strict and skipped))
+    result = "FAIL" if failed else "PARTIAL" if skipped else "PASS"
+    name = "fast" if args.fast else "strict" if args.strict else "full"
+    print(f"[{result}] scripts/check ({name})")
+    return int(failed)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
