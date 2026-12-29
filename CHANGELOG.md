@@ -2,6 +2,11 @@
 
 All notable changes to DevRail are documented in this file.
 
+## [0.1.1] - 2026-12-29
+
+### Added
+- `devr --clean` (with `--dry-run` and `--force`) to safely remove unmodified DevRail-generated files, prune empty directories, and unset `.githooks` after an accidental init.
+
 ## [0.1.0] - 2026-12-29
 
 ### Added

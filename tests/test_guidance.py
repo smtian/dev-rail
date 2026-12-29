@@ -383,14 +383,14 @@ class DevGuidanceTests(unittest.TestCase):
     def test_version_output_and_non_git_fallback(self) -> None:
         res = run([sys.executable, str(INIT_PY), "--version"], ROOT)
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertTrue(res.stdout.strip().startswith("DevRail 0.1.0"))
+        self.assertTrue(res.stdout.strip().startswith("DevRail 0.1.1"))
 
         with tempfile.TemporaryDirectory() as tmp:
             standalone = Path(tmp) / "init.py"
             shutil.copy(INIT_PY, standalone)
             res_nogit = run([sys.executable, str(standalone), "--version"], Path(tmp))
             self.assertEqual(res_nogit.returncode, 0, res_nogit.stderr)
-            self.assertEqual(res_nogit.stdout.strip(), "DevRail 0.1.0")
+            self.assertEqual(res_nogit.stdout.strip(), "DevRail 0.1.1")
 
     def test_node_package_managers_and_invalid_json(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -537,6 +537,52 @@ class DevGuidanceTests(unittest.TestCase):
             )
             self.assertNotEqual(strict_miss.returncode, 0)
             self.assertIn("[SKIP] pyright unavailable", strict_miss.stdout)
+
+    def test_clean_removes_unmodified_and_preserves_user_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "accidental-repo"
+            repo.mkdir()
+            init_git(repo)
+            (repo / "docs").mkdir()
+            user_doc = repo / "docs" / "NOTES.md"
+            user_doc.write_text("# My own notes\n", encoding="utf-8")
+
+            # Accidentally initialize with --bio --ci
+            res = run([sys.executable, str(INIT_PY), str(repo), "--bio", "--ci"], ROOT)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertEqual(run(["git", "config", "--local", "--get", "core.hooksPath"], repo).stdout.strip(), ".githooks")
+
+            # Dry run previews removals without deleting anything
+            dry = run([sys.executable, str(INIT_PY), str(repo), "--clean", "--dry-run"], ROOT)
+            self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+            self.assertIn("remove AGENTS.md", dry.stdout)
+            self.assertIn("unhook git config --local --unset core.hooksPath", dry.stdout)
+            self.assertTrue((repo / "AGENTS.md").exists())
+
+            # Edit AGENTS.md to verify --clean keeps modified files by default
+            (repo / "AGENTS.md").write_text("# Edited by user\n", encoding="utf-8")
+
+            cleaned = run([sys.executable, str(INIT_PY), str(repo), "--clean"], ROOT)
+            self.assertEqual(cleaned.returncode, 0, cleaned.stdout + cleaned.stderr)
+            self.assertIn("keep   AGENTS.md (modified; pass --force to remove)", cleaned.stdout)
+            self.assertTrue((repo / "AGENTS.md").exists())
+            self.assertTrue(user_doc.exists())
+            self.assertFalse((repo / "docs" / "DESIGN.md").exists())
+            self.assertFalse((repo / "docs" / "EXPERIMENTS.md").exists())
+            self.assertFalse((repo / "scripts").exists())
+            self.assertFalse((repo / ".githooks").exists())
+            self.assertFalse((repo / ".github").exists())
+            self.assertEqual(run(["git", "config", "--local", "--get", "core.hooksPath"], repo).returncode, 1)
+
+            # --clean --force removes the modified AGENTS.md as well
+            forced = run([sys.executable, str(INIT_PY), str(repo), "--clean", "--force"], ROOT)
+            self.assertEqual(forced.returncode, 0, forced.stdout + forced.stderr)
+            self.assertFalse((repo / "AGENTS.md").exists())
+            self.assertTrue(user_doc.exists())
+
+            # Mutual exclusion check
+            conflict = run([sys.executable, str(INIT_PY), str(repo), "--clean", "--update-gate"], ROOT)
+            self.assertNotEqual(conflict.returncode, 0)
 
 
 if __name__ == "__main__":

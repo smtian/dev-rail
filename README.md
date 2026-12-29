@@ -79,7 +79,7 @@ Whenever you catch an agent mistake in review, close the loop with one prompt:
 | Guide | What's inside |
 | --- | --- |
 | [Shift-Left Guide](docs/SHIFT_LEFT.md) | Philosophy, check hierarchy, worked red → green examples, and keeping `AGENTS.md` / `docs/LESSONS.md` lean |
-| [CLI & Gate Reference](docs/REFERENCE.md) | Offline install, `devr update` / `uninstall`, safe `--update-gate` upgrades, `--fast` / `--strict` modes, stacks, `CUSTOM_CHECKS`, `IGNORE_SAFETY_PATHS`, `--ci` / `--bio`, and `CLAUDE.md` bridging |
+| [CLI & Gate Reference](docs/REFERENCE.md) | Offline install, `devr update` / `uninstall`, `--clean` undo, safe `--update-gate` upgrades, `--fast` / `--strict` modes, stacks, `CUSTOM_CHECKS`, `IGNORE_SAFETY_PATHS`, `--ci` / `--bio`, and `CLAUDE.md` bridging |
 
 ## Contributing & license
 

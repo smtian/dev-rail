@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -14,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 TEMPLATES = ROOT / "templates"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 MANAGED_MARKERS = ("# devrail-managed", ":: devrail-managed")
 CONFIG_START = "# --- Project Configuration ---"
 CONFIG_END = "# -----------------------------"
@@ -30,6 +31,128 @@ BIO_INVARIANTS = """
 - **Reproducibility & Scale**: Require explicit RNG seeds, stream/chunk compressed bio I/O (`.gz`/`.zstd`), and avoid densifying large sparse matrices.
 - **Experiments**: Compare against a baseline and log reproducible evidence in `docs/EXPERIMENTS.md`. Label exploratory findings.
 """
+
+
+DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+
+MANAGED_TEMPLATES: tuple[tuple[Path, Path], ...] = (
+    (Path("AGENTS.md"), Path("AGENTS.md")),
+    (Path("docs/DESIGN.md"), Path("docs/DESIGN.md")),
+    (Path("docs/STATUS.md"), Path("docs/STATUS.md")),
+    (Path("docs/LESSONS.md"), Path("docs/LESSONS.md")),
+    (Path("docs/EXPERIMENTS.md"), Path("docs/EXPERIMENTS.md")),
+    (Path("scripts/check"), Path("scripts/check")),
+    (Path("githooks/pre-commit"), Path(".githooks/pre-commit")),
+    (Path("github/ci.yml"), Path(".github/workflows/ci.yml")),
+)
+
+CLEANUP_DIRS: tuple[Path, ...] = (
+    Path("docs"),
+    Path("scripts"),
+    Path(".githooks"),
+    Path(".github/workflows"),
+    Path(".github"),
+)
+
+
+def make_mapping(project_name: str, today: str, bio: bool) -> dict[str, str]:
+    return {
+        "{{PROJECT_NAME}}": project_name,
+        "{{DATE}}": today,
+        "{{BIO_DOCS}}": BIO_DOC_LINE if bio else "",
+        "{{BIO_INVARIANTS}}": BIO_INVARIANTS if bio else "",
+        "{{BIO_MODE}}": "True" if bio else "False",
+    }
+
+
+def normalize_dates(text: str) -> str:
+    return DATE_RE.sub("{{DATE}}", text)
+
+
+def matches_template(src: Path, content: str, project_name: str) -> bool:
+    template_text = src.read_text(encoding="utf-8")
+    norm_content = normalize_dates(content)
+    for bio in (False, True):
+        rendered = render(template_text, make_mapping(project_name, "{{DATE}}", bio))
+        if norm_content == rendered:
+            return True
+    return False
+
+
+def is_devrail_hook_configured(target: Path) -> bool:
+    try:
+        top = subprocess.run(
+            ["git", "-C", str(target), "rev-parse", "--show-toplevel"],
+            capture_output=True, text=True,
+        )
+    except FileNotFoundError:
+        return False
+    if top.returncode != 0 or Path(top.stdout.rstrip("\n")).resolve() != target:
+        return False
+    cfg = subprocess.run(
+        ["git", "-C", str(target), "config", "--local", "--get", "core.hooksPath"],
+        capture_output=True, text=True,
+    )
+    return cfg.returncode == 0 and cfg.stdout.strip() == ".githooks"
+
+
+def clean_target(target: Path, project_name: str, dry_run: bool, force: bool, parser: argparse.ArgumentParser) -> int:
+    if not target.exists():
+        print("nothing to clean (target directory does not exist)")
+        return 0
+
+    to_remove: list[Path] = []
+    kept: list[Path] = []
+    for rel_src, rel_dst in MANAGED_TEMPLATES:
+        dst = target / rel_dst
+        if not dst.exists() and not dst.is_symlink():
+            continue
+        if dst.is_symlink() or not is_within(dst.resolve(), target):
+            parser.error(f"Refusing to remove through a symlink: {dst}")
+        if not dst.is_file():
+            continue
+        if force:
+            to_remove.append(dst)
+            continue
+        try:
+            content = dst.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            kept.append(dst)
+            continue
+        if matches_template(TEMPLATES / rel_src, content, project_name):
+            to_remove.append(dst)
+        else:
+            kept.append(dst)
+
+    hook_dst = target / ".githooks" / "pre-commit"
+    unhook = is_devrail_hook_configured(target) and (hook_dst in to_remove or not hook_dst.exists())
+
+    for dst in to_remove:
+        print(f"remove {dst.relative_to(target)}")
+    for dst in kept:
+        print(f"keep   {dst.relative_to(target)} (modified; pass --force to remove)")
+    if unhook:
+        print("unhook git config --local --unset core.hooksPath")
+
+    if not to_remove and not kept and not unhook:
+        print("nothing to clean")
+        return 0
+    if dry_run:
+        print("dry-run complete (no files removed)")
+        return 0
+
+    for dst in to_remove:
+        dst.unlink()
+    for rel_dir in CLEANUP_DIRS:
+        folder = target / rel_dir
+        if folder.is_dir() and not folder.is_symlink() and not any(folder.iterdir()):
+            folder.rmdir()
+    if unhook:
+        subprocess.run(
+            ["git", "-C", str(target), "config", "--local", "--unset", "core.hooksPath"],
+            check=True,
+        )
+    return 0
 
 
 def render(text: str, mapping: dict[str, str]) -> str:
@@ -202,21 +325,26 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Update scripts/check (and existing .githooks/pre-commit) while preserving docs and config",
     )
+    parser.add_argument(
+        "--clean",
+        action="store_true",
+        help="Remove unmodified DevRail-generated files and unset .githooks (use --force to also remove edited files)",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Preview actions without modifying files")
-    parser.add_argument("--force", action="store_true", help="Overwrite existing files")
+    parser.add_argument("--force", action="store_true", help="Overwrite existing files (or remove modified files with --clean)")
     args = parser.parse_args(argv)
+
+    if args.update_gate and args.clean:
+        parser.error("--update-gate and --clean cannot be used together")
 
     target = Path(args.target).resolve()
     project_name = target.name
     today = dt.date.today().isoformat()
 
-    mapping = {
-        "{{PROJECT_NAME}}": project_name,
-        "{{DATE}}": today,
-        "{{BIO_DOCS}}": BIO_DOC_LINE if args.bio else "",
-        "{{BIO_INVARIANTS}}": BIO_INVARIANTS if args.bio else "",
-        "{{BIO_MODE}}": "True" if args.bio else "False",
-    }
+    if args.clean:
+        return clean_target(target, project_name, args.dry_run, args.force, parser)
+
+    mapping = make_mapping(project_name, today, args.bio)
 
     if args.update_gate:
         check_bin = target / "scripts" / "check"
