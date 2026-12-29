@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 TEMPLATES = ROOT / "templates"
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 MANAGED_MARKERS = ("# shiftward-managed", ":: shiftward-managed")
 CONFIG_START = "# --- Project Configuration ---"
 CONFIG_END = "# -----------------------------"

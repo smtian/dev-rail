@@ -2,7 +2,7 @@
 
 All notable changes to ShiftWard are documented in this file.
 
-## [Unreleased]
+## [0.2.2] - 2026-12-29
 
 ### Changed
 - Renamed the project from DevRail (`dev-rail` / `devr`) to **ShiftWard** (`shift-ward` / `shiftw`), updating managed paths to `~/.local/share/shift-ward` and `~/.local/bin/shiftw`.
