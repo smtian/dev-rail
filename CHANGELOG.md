@@ -2,10 +2,15 @@
 
 All notable changes to ShiftWard are documented in this file.
 
-## [Unreleased]
+## [0.2.4] - 2026-12-29
 
-- Show setup steps after a successful initial fast check and flag preserved check scripts.
-- Simplify agent guidance and demonstrate how a review finding becomes a reusable test.
+### Changed
+- `shiftw init` now shows how to connect project checks and verify setup after a successful fast check. If it keeps an existing `scripts/check`, it tells you to review that script first.
+- Shorter agent instructions focus on catching repeat mistakes early and removing reminders once a check covers them.
+
+### Added
+- A runnable Python example shows how one review finding can catch a similar mistake on a different endpoint.
+- First-run guidance explains `[PARTIAL]`, skipped checks, and when to use `--strict`.
 
 ## [0.2.3] - 2026-12-29
 

@@ -441,14 +441,14 @@ class DevGuidanceTests(unittest.TestCase):
     def test_version_output_and_non_git_fallback(self) -> None:
         res = run([sys.executable, str(INIT_PY), "--version"], ROOT)
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertTrue(res.stdout.strip().startswith("ShiftWard 0.2.3"))
+        self.assertTrue(res.stdout.strip().startswith("ShiftWard 0.2.4"))
 
         with tempfile.TemporaryDirectory() as tmp:
             standalone = Path(tmp) / "init.py"
             shutil.copy(INIT_PY, standalone)
             res_nogit = run([sys.executable, str(standalone), "--version"], Path(tmp))
             self.assertEqual(res_nogit.returncode, 0, res_nogit.stderr)
-            self.assertEqual(res_nogit.stdout.strip(), "ShiftWard 0.2.3")
+            self.assertEqual(res_nogit.stdout.strip(), "ShiftWard 0.2.4")
 
     def test_node_package_managers_and_invalid_json(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
