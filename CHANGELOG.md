@@ -2,6 +2,20 @@
 
 All notable changes to ShiftWard are documented in this file.
 
+## [0.3.0] - 2026-12-30
+
+### Changed
+- Shorter agent and project templates encourage focused reading, targeted checks and concise handoffs.
+- Generated CI installs `requirements-dev.txt` even when no Python tests are present.
+
+### Fixed
+- Flag nested unittest files that discovery could silently skip. Add `__init__.py` to their package directories.
+- Report missing explicitly configured Ruff as a skip and fail strict mode.
+- Preserve custom pre-commit hooks during gate upgrades and skip CI generation for unrecognized check scripts.
+
+### Upgrade
+Run `shiftw update`, then preview `shiftw update-gate --dry-run` in each project before running `shiftw update-gate`. Existing docs and CI stay unchanged.
+
 ## [0.2.4] - 2026-12-29
 
 ### Changed

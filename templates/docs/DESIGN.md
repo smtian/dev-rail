@@ -1,26 +1,11 @@
 # Design — {{PROJECT_NAME}}
 
-> Describe the system **as it exists today**. Replace obsolete sections rather than appending history.
+> Describe the system **as it exists today**. Keep only sections that help explain a change.
 
-## Scope & Non-Goals
+## Architecture
 
-- **In Scope**: TODO
-- **Non-Goals**: TODO
+## Key contracts
 
-## Module Map
+## Constraints
 
-| Path | Responsibility | Key Interfaces |
-| --- | --- | --- |
-| `src/...` | TODO | TODO |
-| `tests/...` | Unit / contract / invariant tests | TODO |
-
-## Contracts & Failure Semantics
-
-- **Inputs / Outputs**: TODO (formats, coordinates, CLI stdout/stderr, exit codes)
-- **Failure & Packaging**: Atomic output writes (no partial files on abort); explicit lockfile / minimum runtime version.
-
-## Decision Log (ADR)
-
-| ID | Date | Decision | Rationale | Rejected Alternatives |
-| --- | --- | --- | --- | --- |
-| ADR-001 | {{DATE}} | TODO | TODO | TODO |
+## Decisions and rationale

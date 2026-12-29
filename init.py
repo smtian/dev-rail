@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 TEMPLATES = ROOT / "templates"
-VERSION = "0.2.4"
+VERSION = "0.3.0"
 MANAGED_MARKERS = ("# shiftward-managed", ":: shiftward-managed")
 CONFIG_START = "# --- Project Configuration ---"
 CONFIG_END = "# -----------------------------"
@@ -377,14 +377,21 @@ def init_target(
     ]
     if bio:
         files.append((TEMPLATES / "docs" / "EXPERIMENTS.md", target / "docs" / "EXPERIMENTS.md", False))
-    if ci:
-        files.append((TEMPLATES / "github" / "ci.yml", target / ".github" / "workflows" / "ci.yml", False))
 
     if not dry_run:
         target.mkdir(parents=True, exist_ok=True)
 
     check_bin = target / "scripts" / "check"
     write_check = force or not (check_bin.exists() or check_bin.is_symlink())
+    if ci:
+        managed = write_check
+        if not managed and check_bin.is_file() and not check_bin.is_symlink() and is_within(check_bin.resolve(), target):
+            with check_bin.open("rb") as f:
+                managed = b"Shift-Left repository gate" in f.read(256)
+        if managed:
+            files.append((TEMPLATES / "github" / "ci.yml", target / ".github/workflows/ci.yml", False))
+        else:
+            print("skip   .github/workflows/ci.yml (custom scripts/check, review CI manually)")
     hook = hook_action(target) if write_check else "skip"
     for _, dst, _ in files:
         if not force and (dst.exists() or dst.is_symlink()):
@@ -463,6 +470,11 @@ def update_gate_target(
     if update_hook and (hook_bin.is_symlink() or not is_within(hook_bin.resolve(), target)):
         parser.error(f"Refusing to write through a symlink: {hook_bin}")
 
+    hook_template = TEMPLATES / "githooks" / "pre-commit"
+    if update_hook and (not hook_bin.is_file() or hook_bin.read_bytes() != hook_template.read_bytes()):
+        print("keep   .githooks/pre-commit (custom hook)")
+        update_hook = False
+
     old_text = check_bin.read_text(encoding="utf-8")
     config_block = extract_config_block(old_text)
     if config_block is None and not force:
@@ -476,7 +488,7 @@ def update_gate_target(
 
     print("update scripts/check")
     if update_hook:
-        print("update .githooks/pre-commit")
+        print("ensure .githooks/pre-commit is executable")
     if dry_run:
         print("dry-run complete (no files written)")
         return 0
@@ -484,8 +496,6 @@ def update_gate_target(
     check_bin.write_text(rendered_check, encoding="utf-8")
     check_bin.chmod(check_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     if update_hook:
-        hook_content = render((TEMPLATES / "githooks" / "pre-commit").read_text(encoding="utf-8"), mapping)
-        hook_bin.write_text(hook_content, encoding="utf-8")
         hook_bin.chmod(hook_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
     res = subprocess.run([sys.executable, str(check_bin), "--fast"], cwd=str(target), check=False)
@@ -521,7 +531,7 @@ def main(argv: list[str] | None = None) -> int:
     update_gate_parser = subparsers.add_parser(
         "update-gate",
         help="Upgrade scripts/check while preserving docs and config",
-        description="Update scripts/check (and existing .githooks/pre-commit) while preserving docs and config.",
+        description="Update scripts/check while preserving docs, config and custom hooks.",
         allow_abbrev=False,
     )
     update_gate_parser.add_argument("target", nargs="?", default=".", help="Target directory (default: .)")

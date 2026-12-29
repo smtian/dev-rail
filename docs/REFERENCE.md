@@ -41,7 +41,7 @@ The pre-commit hook runs only `--fast`. Run the full command before review to ex
 
 - **Non-destructive by default**: Running `shiftw init` in an existing project leaves existing files untouched and runs `--fast` only on a check script it writes.
 - **Undo / clean an accidental init (`clean`)**: Run `shiftw clean [target]` (preview with `shiftw clean --dry-run`) to remove unmodified ShiftWard-generated files, prune empty directories created by ShiftWard, and unset `core.hooksPath` if it points to `.githooks`. Modified ShiftWard files are kept and unrelated files (such as a pre-existing `.github/workflows/ci.yml`) are skipped. Pass `shiftw clean --force` to review and confirm each candidate file individually (`[y/N]`, default `N`) with its template-match status before deleting.
-- **Safe gate upgrade (`update-gate`)**: Run `shiftw update-gate [target]` (preview with `shiftw update-gate --dry-run`) to upgrade `scripts/check` and an existing `.githooks/pre-commit` while preserving `AGENTS.md`, `docs/`, and the `# --- Project Configuration ---` block in `scripts/check`. If the configuration markers were removed, it refuses to overwrite unless you also pass `--force`.
+- **Safe gate upgrade (`update-gate`)**: Run `shiftw update-gate [target]` (preview with `shiftw update-gate --dry-run`) to upgrade `scripts/check` while preserving `AGENTS.md`, `docs/`, and the `# --- Project Configuration ---` block in `scripts/check`. Custom hooks and CI files are left untouched. To adopt the shorter instructions, compare your docs with the [templates](../templates/) manually. If the configuration markers were removed, it refuses to overwrite unless you also pass `--force`.
 - **Full overwrite (`--force`)**: `shiftw init --force` replaces all selected template files, including edited docs, scripts, and the hook. Preview with `shiftw init --force --dry-run`. It does not override an existing `core.hooksPath`.
 - **Git hooks**: At a Git root, `shiftw init` sets `git config core.hooksPath .githooks` only when writing a new gate and no existing hook setup is present. It preserves configured hook paths and non-sample hooks. To integrate manually, call `./scripts/check --fast` from your existing pre-commit hook. Because Git hook config is local, review `.githooks/pre-commit` after cloning before running `git config core.hooksPath .githooks`.
 
@@ -80,9 +80,9 @@ IGNORE_SAFETY_PATHS = ["tests/fixtures/*.pem"]
 The gate detects stack checks at runtime (install dependencies in the environment running it):
 
 - **Python**:
-  - **Lint**: With `pyproject.toml`, runs `ruff` from `.venv` or `PATH`.
+  - **Lint**: With `ruff.toml`, `.ruff.toml`, or a `[tool.ruff]` section (including subsections), Ruff is expected. Missing Ruff produces a skip and fails strict mode. Install it locally and in CI, for example via `requirements-dev.txt`. Without explicit configuration, Ruff remains optional for projects with `pyproject.toml`.
   - **Typecheck (opt-in)**: When explicitly configured via `mypy.ini`, `.mypy.ini`, `pyrightconfig.json`, `ty.toml`, or `[tool.mypy]` / `[tool.basedpyright]` / `[tool.pyright]` / `[tool.ty]` in `pyproject.toml`, runs before tests via `uv run`, `pixi run`, `.venv`, or `PATH` (emits `[SKIP] <tool> unavailable` if missing, failing in `--strict`).
-  - **Tests**: With `pyproject.toml` and `tests/`, runs `pytest` via `uv`, `pixi`, `.venv`, or the current interpreter. Without `pyproject.toml`, `unittest` discovery runs only when a `tests/**/test*.py` file explicitly imports `unittest` (zero discovered cases fail).
+  - **Tests**: With `pyproject.toml` and `tests/`, runs `pytest` via `uv`, `pixi`, `.venv`, or the current interpreter. Without `pyproject.toml`, `unittest` discovery runs only when a `tests/**/test*.py` file explicitly imports `unittest` (zero discovered cases fail). For portable discovery, every subdirectory between `tests/` and a detected unittest file needs `__init__.py`. For other layouts, set `AUTO_CHECKS = False` and register the project commands in `CUSTOM_CHECKS`.
 - **Rust**: With `Cargo.toml`, runs `cargo clippy --all-targets -- -D warnings` and `cargo test` (`--locked` when `Cargo.lock` exists).
 - **Go**: With `go.mod`, runs `go vet ./...` and `go test ./...`.
 - **Node**: With `package.json`, runs declared `lint`, `typecheck`, `check`, and `test` scripts with `pnpm` (`pnpm-lock.yaml`), `yarn` (`yarn.lock`), `bun` (`bun.lock` / `bun.lockb`), or `npm`. Malformed `package.json` fails cleanly. Avoid calling `./scripts/check` recursively from `package.json`.
@@ -108,7 +108,7 @@ CUSTOM_CHECKS = [
 
 ## Options & domain packs
 
-- `--ci`: Adds `.github/workflows/ci.yml` for pull requests and pushes to `main`. Runs `./scripts/check --strict` with conditional Rust, Go, and Node setup, `pytest` for Python projects with tests, optional `requirements-dev.txt`, and `npm ci` for npm lockfiles. Adapt dependency setup for `uv`, `pixi`, `yarn`, `bun`, or `pnpm`.
+- `--ci`: Adds `.github/workflows/ci.yml` for pull requests and pushes to `main` when writing a new gate or recognizing a ShiftWard gate. With a custom script, integrate the appropriate command manually. Runs `./scripts/check --strict` with conditional Rust, Go, and Node setup, `pytest` for Python projects with tests, optional `requirements-dev.txt` even without Python tests, and `npm ci` for npm lockfiles. Adapt dependency setup for `uv`, `pixi`, `yarn`, `bun`, or `pnpm`.
 - `--bio`: Enables the computational biology pack—adds scientific invariants to `AGENTS.md`, creates `docs/EXPERIMENTS.md`, and blocks raw bio/checkpoint extensions (`.fastq`, `.bam`, `.vcf.gz`, `.h5ad`, `.pt`, `.safetensors`, etc.) outside small (`<= 256 KiB`) `tests/fixtures/`.
 
 ---

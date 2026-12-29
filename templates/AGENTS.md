@@ -1,35 +1,28 @@
 # AGENTS.md — {{PROJECT_NAME}}
 
-## Snapshot
+## Project
 
-- **Goal**: TODO: describe the observable outcome.
-- **Non-goals**: TODO: define the boundaries.
+- Goal — TODO: describe the observable outcome.
+- Non-goals — TODO: define the boundaries.
 
 ## Shift left
 
-- Fix the bug and improve the process that missed it.
-- Choose the earliest reliable check that catches similar mistakes. Prefer a small design change, type, lint rule, or test that fits the project.
-- Show the check failing on the bad case and passing after the fix. Never weaken existing checks.
-- Remove reminders the check fully covers. Keep the reasons behind decisions and any remaining risks.
+- Before coding, identify what must stay true. Prefer a design that rules out invalid states.
+- When fixing a bug, ask why existing checks missed it. Choose the earliest reliable check worth maintaining.
+- Show the new check failing for the right reason, then passing after the fix. Never weaken existing checks.
+- Remove reminders the check fully covers. Keep the rationale and any uncovered exceptions.
 
 ## Workflow
 
-1. Inspect existing changes and read `docs/STATUS.md`. Check `docs/LESSONS.md` before non-trivial edits.
-2. Define observable acceptance criteria. Make the smallest correct change, preserve unrelated work, and run focused checks as you go.
-3. Only claim completion after `./scripts/check` passes. Report failures, skips, and uncertainty. A `PARTIAL` result leaves checks unverified.
-
-## Judgment
-
-- Challenge assumptions with evidence. Separate observations from inferences.
-- Avoid speculative abstractions and dependencies. Plan when risk or uncertainty warrants it.
-- Proceed independently on reversible, in-scope decisions. Clarify ambiguity that affects correctness or scope.
-- Confirm before breaking public contracts, changing mathematical definitions, adding heavy dependencies or deleting user data, fixtures or test coverage.
-- Fail with actionable context. Write persistent files atomically where partial writes would corrupt state.
-- Use concise English in the repository and commits. Match the user's language in chat.
+- Inspect local changes. Search first and read only what the task needs.
+- Make the smallest correct change. Follow local conventions and preserve unrelated work.
+- Clarify ambiguity that affects correctness. Confirm breaking changes, heavy dependencies, or data loss.
+- Run focused checks as you go. Summarize long output and keep actionable errors.
+- Require a PASS from `./scripts/check` before claiming completion. Report failures and skips. PARTIAL leaves work unverified.
 
 ## Shared context
 
-- `docs/STATUS.md` — Replace only when handoff details change. Omit history recoverable from Git (≤ 50 lines).
-- `docs/DESIGN.md` — Keep current contracts, architecture and lasting decisions here. Keep temporary plans separate.
-- `docs/LESSONS.md` — Track unresolved pitfalls and the checks that could replace temporary guidance (≤ 80 lines).
+- `docs/STATUS.md` — Read when resuming work. Update only when the handoff changes. Omit Git history.
+- `docs/DESIGN.md` — Consult for contracts and design decisions. Keep the current rationale.
+- `docs/LESSONS.md` — Check for relevant unresolved pitfalls. Retire entries once covered.
 {{BIO_DOCS}}{{BIO_INVARIANTS}}

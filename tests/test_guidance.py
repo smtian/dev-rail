@@ -438,17 +438,88 @@ class DevGuidanceTests(unittest.TestCase):
             self.assertEqual((repo / "AGENTS.md").read_text(encoding="utf-8"), "# Custom AGENTS\n")
             self.assertIn("# --- Project Configuration ---", (repo / "scripts/check").read_text(encoding="utf-8"))
 
+    def test_nested_unittest_cannot_disappear(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            init_git(repo)
+            run([sys.executable, str(INIT_PY), "init"], repo)
+            (repo / "AGENTS.md").write_text("# Demo")
+            nested = repo / "tests/api"
+            nested.mkdir(parents=True)
+            case = "import unittest\nclass Case(unittest.TestCase):\n    def test_it(self): "
+            (repo / "tests/test_ok.py").write_text(case + "pass")
+            (nested / "test_bad.py").write_text(case + "self.fail('bad route')")
+            result = run(check_cmd(repo, "--strict"), repo)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("__init__.py", result.stderr)
+            (nested / "__init__.py").touch()
+            failed = run(check_cmd(repo, "--strict"), repo)
+            self.assertIn("bad route", failed.stderr)
+            (nested / "test_bad.py").write_text(case + "pass")
+            self.assertEqual(run(check_cmd(repo, "--strict"), repo).returncode, 0)
+
+    def test_configured_ruff_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            init_git(repo)
+            run([sys.executable, str(INIT_PY), "init"], repo)
+            (repo / "AGENTS.md").write_text("# Demo")
+            gate = repo / "scripts/check"
+            config = gate.read_text(encoding="utf-8")
+            config = config.replace("CHECK_ENV: dict[str, str] = {}", "CHECK_ENV = {'PATH': ''}")
+            config = config.replace("CUSTOM_CHECKS: list[list[str]] = []", "CUSTOM_CHECKS = [[sys.executable, '-V']]")
+            gate.write_text(config, encoding="utf-8")
+            self.assertEqual(run(check_cmd(repo, "--strict"), repo).returncode, 0)
+            (repo / "pyproject.toml").write_text("[tool.ruff.lint]\n")
+            full = run(check_cmd(repo), repo)
+            self.assertIn("[SKIP] ruff unavailable", full.stdout)
+            self.assertIn("[PARTIAL]", full.stdout)
+            strict = run(check_cmd(repo, "--strict"), repo)
+            self.assertIn("ruff unavailable", strict.stdout)
+            self.assertNotEqual(strict.returncode, 0)
+
+    def test_upgrade_keeps_custom_hook(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            init_git(repo)
+            hook = repo / ".githooks/pre-commit"
+            hook.parent.mkdir()
+            custom = b"#!/bin/sh\n./scripts/check --fast\necho local\n"
+            hook.write_bytes(custom)
+            run([sys.executable, str(INIT_PY), "init"], repo)
+            result = run([sys.executable, str(INIT_PY), "update-gate"], repo)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(hook.read_bytes(), custom)
+
+    def test_ci_requires_shiftward_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            init_git(repo)
+            gate = repo / "scripts/check"
+            gate.parent.mkdir()
+            gate.write_text("#!/bin/sh\nexit 0\n")
+            ci = repo / ".github/workflows/ci.yml"
+            cmd = [sys.executable, str(INIT_PY), "init"]
+            result = run([*cmd, "--ci"], repo)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(ci.exists())
+            self.assertIn("custom scripts/check", result.stdout)
+            gate.unlink()
+            run(cmd, repo)
+            run([*cmd, "--ci"], repo)
+            self.assertIn("./scripts/check --strict", ci.read_text())
+
     def test_version_output_and_non_git_fallback(self) -> None:
         res = run([sys.executable, str(INIT_PY), "--version"], ROOT)
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertTrue(res.stdout.strip().startswith("ShiftWard 0.2.4"))
+        self.assertTrue(res.stdout.strip().startswith("ShiftWard 0.3.0"))
 
         with tempfile.TemporaryDirectory() as tmp:
             standalone = Path(tmp) / "init.py"
             shutil.copy(INIT_PY, standalone)
             res_nogit = run([sys.executable, str(standalone), "--version"], Path(tmp))
             self.assertEqual(res_nogit.returncode, 0, res_nogit.stderr)
-            self.assertEqual(res_nogit.stdout.strip(), "ShiftWard 0.2.4")
+            self.assertEqual(res_nogit.stdout.strip(), "ShiftWard 0.3.0")
 
     def test_node_package_managers_and_invalid_json(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -62,7 +62,7 @@ Run `./scripts/check`. **Seeing `[PARTIAL]` on a fresh repo?** Read the `[SKIP]`
 
 **Set up a project**
 
-> Read the existing docs, tests, and CI. Fill in the project goals and boundaries in `AGENTS.md`. Check which commands `./scripts/check` already runs, add anything missing without weakening existing checks, and report the result of `./scripts/check --strict`.
+> Inspect the relevant docs, tests, and CI. Fill in the project goals and boundaries in `AGENTS.md`. Check which commands `./scripts/check` already runs, add anything missing without weakening existing checks, and report the result of `./scripts/check --strict`.
 
 **When you catch a mistake**
 
@@ -76,7 +76,11 @@ Run `./scripts/check`. **Seeing `[PARTIAL]` on a fresh repo?** Read the `[SKIP]`
 | Before review | `./scripts/check` | Docs, tracked file safety, detected project commands, and custom checks. With skips and no failures, `PARTIAL` exits 0. |
 | In the optional GitHub Actions workflow | `./scripts/check --strict` | Full checks. Skips and unfilled `AGENTS.md` placeholders fail the run. |
 
-Use `shiftw init --ci` to include the workflow. ShiftWard detects common Python, Go, Rust, and Node.js checks. You can add commands for any stack.
+Use `shiftw init --ci` to include the workflow. ShiftWard skips it for an unfamiliar `scripts/check`. ShiftWard detects common Python, Go, Rust, and Node.js checks. You can add commands for any stack.
+
+## Upgrading
+
+Run `shiftw update` to update the CLI. In each initialized repo, preview `shiftw update-gate --dry-run`, then run `shiftw update-gate` to get the new checks. Your docs, custom hook, and CI stay in place. See the [upgrade notes](docs/REFERENCE.md#existing-projects--upgrading-the-gate) for Ruff and nested Python tests.
 
 ## Learn more
 

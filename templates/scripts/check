@@ -154,19 +154,28 @@ def check_git_safety(staged) -> list[str]:
     return errs
 
 
-def has_unittest_files() -> bool:
+def has_unittest_files(errs: list[str]) -> bool:
     tests_dir = ROOT / "tests"
-    if not tests_dir.is_dir():
-        return False
+    found = False
     for path in tests_dir.rglob("test*.py"):
         if not path.is_file():
             continue
         try:
-            if UNITTEST_RE.search(path.read_text(encoding="utf-8", errors="ignore")):
-                return True
-        except OSError:
+            if not UNITTEST_RE.search(path.read_text(encoding="utf-8", errors="ignore")):
+                continue
+        except OSError as exc:
+            errs.append(str(exc))
             continue
-    return False
+        found = True
+        # Discovery can pass with a whole subdirectory missing.
+        for folder in path.parents:
+            if folder == tests_dir:
+                break
+            if not (folder / "__init__.py").is_file():
+                errs.append(f"unittest may skip {path.relative_to(ROOT)}. Add "
+                            f"{folder.relative_to(ROOT)}/__init__.py or configure a custom runner.")
+                break
+    return found
 
 
 def resolve_python_tool(name: str, args: list[str], search_path: str | None) -> tuple[str, list[str] | None]:
@@ -207,7 +216,10 @@ def project_checks(errs: list[str], search_path: str | None):
     if globals().get("AUTO_CHECKS", True):
         pyproject = ROOT / "pyproject.toml"
         pyproject_text = pyproject.read_text(encoding="utf-8") if pyproject.exists() else ""
-        if pyproject.exists():
+        if (any((ROOT / f).is_file() for f in ("ruff.toml", ".ruff.toml"))
+                or re.search(r"^\s*\[tool\.ruff[.\]\s]", pyproject_text, re.M)):
+            yield resolve_python_tool("ruff", ["check", "."], search_path)
+        elif pyproject.exists():
             ruff = find_venv_tool("ruff") or shutil.which("ruff", path=search_path)
             if ruff:
                 yield "ruff", [ruff, "check", "."]
@@ -227,7 +239,7 @@ def project_checks(errs: list[str], search_path: str | None):
                     yield "pytest", [sys.executable, "-m", "pytest", "-q"]
                 else:
                     yield "pytest unavailable", None
-        elif has_unittest_files():
+        elif has_unittest_files(errs):
             # The unittest CLI exits successfully even when discovery finds no tests.
             yield "unittest", [sys.executable, "-c", """
 import unittest

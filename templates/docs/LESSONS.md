@@ -1,7 +1,7 @@
 # Lessons Learned
 
-> Only for pitfalls that cannot be enforced by a type, lint rule, or test yet (≤ 80 lines).
-> When a reliable check becomes practical, show it failing on the original mistake and passing after the fix. Remove the entry once the check covers it.
+> Only for pitfalls that cannot be enforced yet (≤ 80 lines).
+> Revisit a lesson when the issue recurs. Replace it with a verified check when practical, keeping only uncovered risks.
 
 <!--
 ### Short title (YYYY-MM-DD)
