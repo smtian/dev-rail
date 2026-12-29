@@ -2,21 +2,18 @@
 
 All notable changes to DevRail are documented in this file.
 
-## [Unreleased]
+## [0.1.0] - 2026-12-29
 
 ### Added
-- Auto-detection of Node `typecheck` scripts in `templates/scripts/check` (`lint → typecheck → check → test`).
-- Opt-in auto-detection of configured Python type checkers (`mypy`, `basedpyright`, `pyright`, `ty`) in `templates/scripts/check` via `uv`, `pixi`, `.venv`, or `PATH`, running before `pytest`.
-- Shift-Left feedback loop guidance in `templates/AGENTS.md`, `templates/docs/LESSONS.md`, and `README.md` (check hierarchy, proving checks fail without the fix, and pruning automated prose rules).
-
-## [0.1.0] - 2026-12-28
-
-### Added
+- One-command Shift-Left initializer (`devr` / `init.py`) and zero-dependency verification gate (`./scripts/check`) using Python 3.7+ stdlib and Git only.
+- Shift-Left feedback loop guidance in `templates/AGENTS.md`, `templates/docs/LESSONS.md`, `README.md`, `docs/SHIFT_LEFT.md`, and `docs/REFERENCE.md`.
 - `devr --update-gate` to upgrade `scripts/check` (and an existing `.githooks/pre-commit`) in initialized projects while preserving `AGENTS.md`, `docs/`, and the `# --- Project Configuration ---` block.
 - `IGNORE_SAFETY_PATHS` configuration in `templates/scripts/check` for explicit path/glob exemptions from Git safety guards.
-- Auto-detection for `yarn` (`yarn.lock`), `bun` (`bun.lock` / `bun.lockb`), and project-local `.venv` Python tools (`ruff`, `pytest`).
+- Auto-detection for Node `typecheck` scripts (`lint → typecheck → check → test`) across `pnpm`, `yarn`, `bun`, and `npm`.
+- Opt-in auto-detection of configured Python type checkers (`mypy`, `basedpyright`, `pyright`, `ty`) and project-local `.venv` tools (`ruff`, `pytest`).
 - Semantic version string (`VERSION = "0.1.0"`) with graceful fallback when `devr --version` runs outside a Git checkout.
-- Cross-platform GitHub Actions CI (`ubuntu-latest`, `macos-latest`, `windows-latest`), MIT `LICENSE`, `CONTRIBUTING.md`, and end-to-end tests for `scripts/install.py`.
+- Cross-platform GitHub Actions CI (`ubuntu-latest`, `macos-latest`, `windows-latest`), MIT `LICENSE`, `CONTRIBUTING.md`, and end-to-end installer tests.
 
 ### Fixed
 - Report malformed `package.json` files cleanly as a gate failure instead of raising an unhandled traceback.
+- Resolve Windows `.cmd` wrappers cleanly when running project checks without a shell.
