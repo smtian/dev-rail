@@ -425,9 +425,21 @@ def init_target(
             check=True,
         )
 
-    if write_check:
-        res = subprocess.run([sys.executable, str(check_bin), "--fast"], cwd=str(target), check=False)
+    if not write_check:
+        print("Kept existing scripts/check. Review it before integrating ShiftWard checks.")
+        return 0
+
+    sys.stdout.flush()
+    res = subprocess.run([sys.executable, str(check_bin), "--fast"], cwd=str(target), check=False)
+    if res.returncode:
         return res.returncode
+
+    print("\nNext steps in the project root")
+    print("  1. Define goals and boundaries in AGENTS.md.")
+    print("  2. Run ./scripts/check and review any [SKIP] lines.")
+    print("     Add missing project commands to CUSTOM_CHECKS in scripts/check.")
+    print("  3. Verify setup with ./scripts/check --strict.")
+    print('\nWhen you catch a mistake, tell your agent "Fix this and shift left."')
     return 0
 
 

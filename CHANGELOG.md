@@ -2,6 +2,11 @@
 
 All notable changes to ShiftWard are documented in this file.
 
+## [Unreleased]
+
+- Show setup steps after a successful initial fast check and flag preserved check scripts.
+- Simplify agent guidance and demonstrate how a review finding becomes a reusable test.
+
 ## [0.2.3] - 2026-12-29
 
 ### Changed

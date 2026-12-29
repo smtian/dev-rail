@@ -18,6 +18,16 @@ Requires Python 3.7+ and Git (Linux, macOS, WSL, or Windows with PowerShell/Git 
 
 The installer keeps ShiftWard in `~/.local/share/shift-ward` and links `~/.local/bin/shiftw`. Add `~/.local/bin` to your `PATH` if needed. Once installed, `shiftw` initializes projects completely offline.
 
+### First run
+
+Run `shiftw init --dry-run` at the Git root to preview changes, then `shiftw init`. When it writes `scripts/check`, the initializer runs `--fast` and prints next steps on success. If you already have a check script, ShiftWard leaves it in place by default and does not run it. Review which options it supports before following the commands below.
+
+1. Replace the goal and non-goal placeholders in `AGENTS.md`.
+2. Run `./scripts/check` (on Windows, `python scripts/check`). An empty project typically reports `[PARTIAL]` because it has no project checks yet. Read each `[SKIP]` line. Compare the commands that ran with your existing test and CI commands.
+3. Add a first meaningful test, install missing project tools, or register missing commands in [CUSTOM_CHECKS](#custom-checks--environment). Run `./scripts/check --strict` to verify setup before enabling strict CI.
+
+The pre-commit hook runs only `--fast`. Run the full command before review to exercise project tests and custom checks.
+
 ### Manage the installation
 
 - `shiftw --version` — Print semantic version (and Git revision when run from a Git checkout).

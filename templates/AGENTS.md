@@ -5,21 +5,18 @@
 - **Goal**: TODO: describe the observable outcome.
 - **Non-goals**: TODO: define the boundaries.
 
-## Shift-Left Rules (Non-Negotiable)
+## Shift left
 
-- **A prose rule is a request; a failing `./scripts/check` is a check.** Never rely on documentation alone for an invariant that code can enforce.
-- **Push detection as far left as possible**: design/type → lint/AST rule → structural invariant test → point regression test. Use prose in `AGENTS.md` / `docs/LESSONS.md` only as a temporary last resort.
-- **Prove every new check (red → green)**: observe the failure before applying the fix, then confirm it passes. Never weaken tests or checks to go green.
-- **Delete prose once automated**: whenever a check enforces a rule, remove the corresponding prose from `AGENTS.md` and `docs/LESSONS.md`.
-- **Single completion gate**: never claim work is done until `./scripts/check` passes; report observed results, skips, and remaining uncertainty.
+- Fix the bug and improve the process that missed it.
+- Choose the earliest reliable check that catches similar mistakes. Prefer a small design change, type, lint rule, or test that fits the project.
+- Show the check failing on the bad case and passing after the fix. Never weaken existing checks.
+- Remove reminders the check fully covers. Keep the reasons behind decisions and any remaining risks.
 
 ## Workflow
 
 1. Inspect existing changes and read `docs/STATUS.md`. Check `docs/LESSONS.md` before non-trivial edits.
-2. Define observable acceptance criteria. For bugs or new checks, observe the failure first when feasible.
-3. Make the smallest correct change. Reuse local conventions and preserve unrelated work.
-4. Run focused checks as you go. Fix root causes, then shift left so that entire class of bug is caught automatically before review.
-5. Run `./scripts/check` before claiming completion.
+2. Define observable acceptance criteria. Make the smallest correct change, preserve unrelated work, and run focused checks as you go.
+3. Only claim completion after `./scripts/check` passes. Report failures, skips, and uncertainty. A `PARTIAL` result leaves checks unverified.
 
 ## Judgment
 
@@ -34,5 +31,5 @@
 
 - `docs/STATUS.md` — Replace only when handoff details change. Omit history recoverable from Git (≤ 50 lines).
 - `docs/DESIGN.md` — Keep current contracts, architecture and lasting decisions here. Keep temporary plans separate.
-- `docs/LESSONS.md` — Record only pitfalls that cannot be automated yet (symptom → cause → interim rule / target check). Delete once automated (≤ 80 lines).
+- `docs/LESSONS.md` — Track unresolved pitfalls and the checks that could replace temporary guidance (≤ 80 lines).
 {{BIO_DOCS}}{{BIO_INVARIANTS}}

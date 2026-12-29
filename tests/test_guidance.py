@@ -67,6 +67,27 @@ class DevGuidanceTests(unittest.TestCase):
             self.assertEqual(literal_update.returncode, 0, literal_update.stdout + literal_update.stderr)
             self.assertTrue((Path(tmp) / "update" / "AGENTS.md").exists())
 
+    def test_init_guidance_follows_successful_fast_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            init_git(repo)
+            cmd = [sys.executable, str(INIT_PY), "init"]
+            preview = run([*cmd, "--dry-run"], repo)
+            self.assertEqual(preview.returncode, 0)
+            self.assertNotIn("Next steps", preview.stdout)
+
+            (repo / "AGENTS.md").write_text("[Missing](missing.md)\n", encoding="utf-8")
+            failed = run(cmd, repo)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("Broken link", failed.stderr)
+            self.assertNotIn("Next steps", failed.stdout)
+
+            success = run([*cmd, "--force"], repo)
+            self.assertEqual(success.returncode, 0, success.stderr)
+            self.assertIn("Next steps", success.stdout)
+            self.assertIn("./scripts/check --strict", success.stdout)
+            self.assertIn("Fix this and shift left.", success.stdout)
+
     def test_default_init_and_real_commit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "demo-cli"
@@ -232,6 +253,8 @@ class DevGuidanceTests(unittest.TestCase):
             (repo / "scripts/check").write_text("raise SystemExit(99)\n")
             result = run([sys.executable, str(INIT_PY), "init"], repo)
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("--strict", result.stdout)
+            self.assertIn("existing scripts/check", result.stdout)
             self.assertFalse((repo / ".githooks/pre-commit").exists())
             self.assertEqual(run(["git", "config", "--get", "core.hooksPath"], repo).returncode, 1)
 
