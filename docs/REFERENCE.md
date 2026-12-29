@@ -1,0 +1,107 @@
+# CLI & Gate Reference
+
+Complete reference for installing `devr`, managing upgrades, configuring `./scripts/check`, and using optional domain packs.
+
+## Installation
+
+Requires Python 3.7+ and Git (Linux, macOS, WSL, or Windows with PowerShell/Git Bash). Project checks use your project's own tools.
+
+- **Short URL** (`https://senmao.org/devr.py` delegates to [scripts/install.py](../scripts/install.py) on `main`):
+  ```sh
+  curl -fsSL https://senmao.org/devr.py | python3 -
+  ```
+- **GitHub Raw**:
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/smtian/dev-rail/main/scripts/install.py | python3 -
+  ```
+- **Manual / offline checkout**: Clone the repository and run `python3 /path/to/dev-rail/init.py [target]` (defaults to `.`).
+
+The installer keeps DevRail in `~/.local/share/dev-rail` and links `~/.local/bin/devr`. Add `~/.local/bin` to your `PATH` if needed. Once installed, `devr` initializes projects completely offline.
+
+### Manage the installation
+
+- `devr --version` — Print semantic version (and Git revision when run from a Git checkout).
+- `devr update` — Fast-forward `~/.local/share/dev-rail` to `main`. It **never** modifies already initialized projects; future `devr` runs use the updated templates automatically.
+- `devr uninstall` (or `devr uninstall --purge`) — Remove the managed checkout and command link while leaving initialized projects intact.
+- To initialize directories literally named `update` or `uninstall`, pass `devr ./update` or `devr ./uninstall`.
+
+---
+
+## Existing projects & upgrading the gate
+
+- **Non-destructive by default**: Running `devr` in an existing project leaves existing files untouched and runs `--fast` only on a check script it writes.
+- **Safe gate upgrade (`--update-gate`)**: Run `devr --update-gate` (preview with `devr --update-gate --dry-run`) to upgrade `scripts/check` and an existing `.githooks/pre-commit` while preserving `AGENTS.md`, `docs/`, and the `# --- Project Configuration ---` block in `scripts/check`. If the configuration markers were removed, it refuses to overwrite unless you also pass `--force`.
+- **Full overwrite (`--force`)**: `--force` (without `--update-gate`) replaces all selected template files, including edited docs, scripts, and the hook. Preview with `--force --dry-run`. It does not override an existing `core.hooksPath`.
+- **Git hooks**: At a Git root, `devr` sets `git config core.hooksPath .githooks` only when writing a new gate and no existing hook setup is present. It preserves configured hook paths and non-sample hooks. To integrate manually, call `./scripts/check --fast` from your existing pre-commit hook. Because Git hook config is local, review `.githooks/pre-commit` after cloning before running `git config core.hooksPath .githooks`.
+
+---
+
+## Verification gate (`./scripts/check`)
+
+### Modes & exit semantics
+
+| Command | Coverage |
+| --- | --- |
+| `./scripts/check --fast` | Working-tree docs, safety checks on staged Git blobs, optional Ruff on working copies of staged Python files |
+| `./scripts/check` | Working-tree docs, tracked working files, detected project commands, and `CUSTOM_CHECKS` |
+| `./scripts/check --strict` | Full checks plus unresolved `{{...}}` markers and `TODO:` placeholders in `AGENTS.md`. Any skipped check fails the run. |
+
+- `PASS` (exit `0`): All selected checks passed.
+- `PARTIAL` (exit `0`): No failures, but one or more checks were skipped (e.g. missing local tool or no project commands configured).
+- `FAIL` (nonzero exit): One or more checks failed, or `--strict` encountered a skip. A passing linter alone does not verify tests.
+
+### Git safety guards & `IGNORE_SAFETY_PATHS`
+
+Guards scan tracked files (full/`--strict`) or staged Git blobs (`--fast`) and block:
+- Common `.env` files (allowing `.env.example` and `.env.template`).
+- Files over `MAX_FILE_MB` (default `5` MiB).
+- Private-key headers (`-----BEGIN ... PRIVATE KEY-----`) in text files up to 1 MiB.
+- Broken local Markdown links and doc line-budget violations in `AGENTS.md` and `docs/`.
+
+Untracked files are outside these guards. To exempt intentional test fixtures or assets, add POSIX relative paths or globs to `IGNORE_SAFETY_PATHS` inside `# --- Project Configuration ---` in `scripts/check`:
+
+```python
+IGNORE_SAFETY_PATHS = ["tests/fixtures/*.pem"]
+```
+
+### Auto-detected project commands
+
+The gate detects stack checks at runtime (install dependencies in the environment running it):
+
+- **Python**:
+  - **Lint**: With `pyproject.toml`, runs `ruff` from `.venv` or `PATH`.
+  - **Typecheck (opt-in)**: When explicitly configured via `mypy.ini`, `.mypy.ini`, `pyrightconfig.json`, `ty.toml`, or `[tool.mypy]` / `[tool.basedpyright]` / `[tool.pyright]` / `[tool.ty]` in `pyproject.toml`, runs before tests via `uv run`, `pixi run`, `.venv`, or `PATH` (emits `[SKIP] <tool> unavailable` if missing, failing in `--strict`).
+  - **Tests**: With `pyproject.toml` and `tests/`, runs `pytest` via `uv`, `pixi`, `.venv`, or the current interpreter. Without `pyproject.toml`, `tests/**/test*.py` triggers `unittest` discovery (zero discovered cases fail).
+- **Rust**: With `Cargo.toml`, runs `cargo clippy --all-targets -- -D warnings` and `cargo test` (`--locked` when `Cargo.lock` exists).
+- **Go**: With `go.mod`, runs `go vet ./...` and `go test ./...`.
+- **Node**: With `package.json`, runs declared `lint`, `typecheck`, `check`, and `test` scripts with `pnpm` (`pnpm-lock.yaml`), `yarn` (`yarn.lock`), `bun` (`bun.lock` / `bun.lockb`), or `npm`. Malformed `package.json` fails cleanly. Avoid calling `./scripts/check` recursively from `package.json`.
+
+### Custom checks
+
+Add project-specific checks to `CUSTOM_CHECKS` in `scripts/check` (executed from the repo root without a shell). Edit `project_checks()` to replace an unsuitable default:
+
+```python
+CUSTOM_CHECKS = [
+    [sys.executable, "scripts/check_routes.py"],
+    [sys.executable, "tests/smoke.py"],
+]
+```
+
+---
+
+## Options & domain packs
+
+- `--ci`: Adds `.github/workflows/ci.yml` for pull requests and pushes to `main`. Runs `./scripts/check --strict` with conditional Rust, Go, and Node setup, `pytest` for Python projects with tests, optional `requirements-dev.txt`, and `npm ci` for npm lockfiles. Adapt dependency setup for `uv`, `pixi`, `yarn`, `bun`, or `pnpm`.
+- `--bio`: Enables the computational biology pack—adds scientific invariants to `AGENTS.md`, creates `docs/EXPERIMENTS.md`, and blocks raw bio/checkpoint extensions (`.fastq`, `.bam`, `.vcf.gz`, `.h5ad`, `.pt`, `.safetensors`, etc.) outside small (`<= 256 KiB`) `tests/fixtures/`.
+
+---
+
+## Using with other coding agents
+
+DevRail uses `AGENTS.md` as the single source of truth and keeps vendor-specific files out of `templates/`. If a tool looks for another filename (such as `CLAUDE.md`), create a symlink or a one-line pointer file in your repository:
+
+```sh
+ln -s AGENTS.md CLAUDE.md
+```
+
+See [Shift-Left Guide](SHIFT_LEFT.md) for the core workflow and worked examples.
