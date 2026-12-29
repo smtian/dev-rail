@@ -17,12 +17,12 @@ class ManageTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
         self.repo = self.home / "remote"
-        self.root = self.home / ".local/share/dev-rail"
-        self.link = self.home / ".local/bin/devr"
+        self.root = self.home / ".local/share/shift-ward"
+        self.link = self.home / ".local/bin/shiftw"
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
                         GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="1",
                         GIT_CONFIG_KEY_0=f"url.{self.repo}.insteadOf",
-                        GIT_CONFIG_VALUE_0="https://github.com/smtian/dev-rail.git")
+                        GIT_CONFIG_VALUE_0="https://github.com/smtian/shift-ward.git")
         self.call("git", "init", "-b", "main", str(self.repo))
         shutil.copy(Path(__file__).resolve().parents[1] / "init.py", self.repo)
         self.commit("first")
@@ -72,7 +72,7 @@ class ManageTests(unittest.TestCase):
     def test_managed_wrapper_and_readonly_uninstall(self):
         self.link.unlink()
         self.link.write_text(
-            f"#!/bin/sh\n# devrail-managed\nexec '{sys.executable}' '{self.root / 'init.py'}' \"$@\"\n",
+            f"#!/bin/sh\n# shiftward-managed\nexec '{sys.executable}' '{self.root / 'init.py'}' \"$@\"\n",
             encoding="utf-8",
         )
         self.link.chmod(0o755)

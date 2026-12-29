@@ -259,11 +259,15 @@ class DevGuidanceTests(unittest.TestCase):
 
             (repo / "tests").mkdir()
             case = repo / "tests/test_example.py"
-            case.write_text("def test_example(): pass\n")
+            case.write_text("def test_example(): pass\n", encoding="utf-8")
+            non_unittest = run(check_cmd(repo), repo)
+            self.assertEqual(non_unittest.returncode, 0, non_unittest.stdout + non_unittest.stderr)
+            self.assertIn("No project checks", non_unittest.stdout)
+            case.write_text("import unittest\n", encoding="utf-8")
             empty = run(check_cmd(repo), repo)
             self.assertNotEqual(empty.returncode, 0)
             self.assertIn("No unittest cases", empty.stderr)
-            case.write_text("import unittest\nclass Example(unittest.TestCase):\n    def test_ok(self): pass\n")
+            case.write_text("import unittest\nclass Example(unittest.TestCase):\n    def test_ok(self): pass\n", encoding="utf-8")
             todo_fail = run(check_cmd(repo, "--strict"), repo)
             self.assertNotEqual(todo_fail.returncode, 0)
             self.assertIn("TODO placeholders", todo_fail.stderr)
@@ -373,7 +377,7 @@ class DevGuidanceTests(unittest.TestCase):
             (repo / "scripts/check").write_text("#!/usr/bin/env python3\nprint('custom')\n", encoding="utf-8")
             refused = run([sys.executable, str(INIT_PY), str(repo), "--update-gate"], ROOT)
             self.assertNotEqual(refused.returncode, 0)
-            self.assertIn("no DevRail configuration block", refused.stderr)
+            self.assertIn("no ShiftWard configuration block", refused.stderr)
 
             forced = run([sys.executable, str(INIT_PY), str(repo), "--update-gate", "--force"], ROOT)
             self.assertEqual(forced.returncode, 0, forced.stdout + forced.stderr)
@@ -383,14 +387,14 @@ class DevGuidanceTests(unittest.TestCase):
     def test_version_output_and_non_git_fallback(self) -> None:
         res = run([sys.executable, str(INIT_PY), "--version"], ROOT)
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertTrue(res.stdout.strip().startswith("DevRail 0.2.1"))
+        self.assertTrue(res.stdout.strip().startswith("ShiftWard 0.2.1"))
 
         with tempfile.TemporaryDirectory() as tmp:
             standalone = Path(tmp) / "init.py"
             shutil.copy(INIT_PY, standalone)
             res_nogit = run([sys.executable, str(standalone), "--version"], Path(tmp))
             self.assertEqual(res_nogit.returncode, 0, res_nogit.stderr)
-            self.assertEqual(res_nogit.stdout.strip(), "DevRail 0.2.1")
+            self.assertEqual(res_nogit.stdout.strip(), "ShiftWard 0.2.1")
 
     def test_node_package_managers_and_invalid_json(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -559,7 +563,7 @@ class DevGuidanceTests(unittest.TestCase):
             self.assertIn("unhook git config --local --unset core.hooksPath", dry.stdout)
             self.assertTrue((repo / "AGENTS.md").exists())
 
-            # Edit AGENTS.md (keeping DevRail signature) to verify --clean keeps modified files by default
+            # Edit AGENTS.md (keeping ShiftWard signature) to verify --clean keeps modified files by default
             (repo / "AGENTS.md").write_text(
                 (repo / "AGENTS.md").read_text(encoding="utf-8") + "\n- Custom note\n",
                 encoding="utf-8",
@@ -567,7 +571,7 @@ class DevGuidanceTests(unittest.TestCase):
 
             cleaned = run([sys.executable, str(INIT_PY), str(repo), "--clean"], ROOT)
             self.assertEqual(cleaned.returncode, 0, cleaned.stdout + cleaned.stderr)
-            self.assertIn("keep   AGENTS.md (modified DevRail file; pass --force to review and remove)", cleaned.stdout)
+            self.assertIn("keep   AGENTS.md (modified ShiftWard file; pass --force to review and remove)", cleaned.stdout)
             self.assertTrue((repo / "AGENTS.md").exists())
             self.assertTrue(user_doc.exists())
             self.assertFalse((repo / "docs" / "DESIGN.md").exists())
@@ -586,7 +590,7 @@ class DevGuidanceTests(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(forced.returncode, 0, forced.stdout + forced.stderr)
-            self.assertIn("Remove AGENTS.md [modified DevRail file]? [y/N]:", forced.stdout)
+            self.assertIn("Remove AGENTS.md [modified ShiftWard file]? [y/N]:", forced.stdout)
             self.assertFalse((repo / "AGENTS.md").exists())
             self.assertTrue(user_doc.exists())
 
@@ -603,16 +607,16 @@ class DevGuidanceTests(unittest.TestCase):
             ci_file.parent.mkdir(parents=True)
             ci_file.write_text("name: User Custom CI\non: [push]\n", encoding="utf-8")
 
-            # Accidentally run devr in a repo with its own CI workflow
+            # Accidentally run shiftw in a repo with its own CI workflow
             self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
-            # Slightly edit DevRail's AGENTS.md so it becomes a modified DevRail file
+            # Slightly edit ShiftWard's AGENTS.md so it becomes a modified ShiftWard file
             agents = repo / "AGENTS.md"
             agents.write_text(agents.read_text(encoding="utf-8") + "\n- Extra note\n", encoding="utf-8")
 
             # Non-force --clean skips foreign ci.yml and keeps modified AGENTS.md
             non_force = run([sys.executable, str(INIT_PY), str(repo), "--clean"], ROOT)
             self.assertEqual(non_force.returncode, 0, non_force.stdout + non_force.stderr)
-            self.assertIn("not DevRail-managed", non_force.stdout)
+            self.assertIn("not ShiftWard-managed", non_force.stdout)
             self.assertTrue(ci_file.exists())
             self.assertTrue(agents.exists())
             self.assertFalse((repo / "scripts" / "check").exists())
@@ -628,7 +632,7 @@ class DevGuidanceTests(unittest.TestCase):
             self.assertEqual(eof_res.returncode, 0, eof_res.stdout + eof_res.stderr)
             self.assertTrue(ci_file.exists())
             self.assertTrue(agents.exists())
-            self.assertIn("WARNING: not DevRail-managed", eof_res.stdout)
+            self.assertIn("WARNING: not ShiftWard-managed", eof_res.stdout)
 
             # --clean --force with y for AGENTS.md and n for user's ci.yml
             interactive = subprocess.run(
@@ -642,6 +646,100 @@ class DevGuidanceTests(unittest.TestCase):
             self.assertFalse(agents.exists())
             self.assertTrue(ci_file.exists())
             self.assertEqual(ci_file.read_text(encoding="utf-8"), "name: User Custom CI\non: [push]\n")
+
+    def test_unittest_heuristic_in_mixed_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "mixed-go-repo"
+            repo.mkdir()
+            init_git(repo)
+            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+            (repo / "go.mod").write_text("module example.com/mixed\n\ngo 1.22\n", encoding="utf-8")
+            pty_test = repo / "tests" / "pty" / "test_pty_matrix.py"
+            pty_test.parent.mkdir(parents=True)
+            pty_test.write_text("raise RuntimeError('not a unittest module')\n", encoding="utf-8")
+
+            res = run(check_cmd(repo), repo)
+            self.assertNotIn("unittest", res.stdout + res.stderr)
+
+            # Adding an explicit unittest file still triggers unittest discovery
+            unit_test = repo / "tests" / "test_unit.py"
+            unit_test.write_text(
+                "import unittest\nclass Ok(unittest.TestCase):\n    def test_ok(self): pass\n",
+                encoding="utf-8",
+            )
+            res2 = run(check_cmd(repo), repo)
+            self.assertIn("[PASS] unittest", res2.stdout)
+
+    def test_auto_checks_and_check_env(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "env-repo"
+            repo.mkdir()
+            init_git(repo)
+            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+
+            # Create a mock bin directory outside PATH containing a fake ruff tool
+            mock_bin = repo / "mockbin"
+            mock_bin.mkdir()
+            marker = repo / "ruff_ran.txt"
+            if os.name == "nt":
+                ruff_bin = mock_bin / "ruff.cmd"
+                ruff_bin.write_text(
+                    f"@echo off\r\necho %SHIFTWARD_TEST_FLAG% > \"{marker}\"\r\nexit /b 0\r\n",
+                    encoding="utf-8",
+                )
+            else:
+                ruff_bin = mock_bin / "ruff"
+                ruff_bin.write_text(
+                    f"#!/bin/sh\nprintf '%s' \"$SHIFTWARD_TEST_FLAG\" > \"{marker}\"\nexit 0\n",
+                    encoding="utf-8",
+                )
+                ruff_bin.chmod(0o755)
+
+            # Stage a Python file so --fast considers ruff
+            (repo / "sample.py").write_text("x = 1\n", encoding="utf-8")
+            self.assertEqual(run(["git", "add", "sample.py"], repo).returncode, 0)
+
+            # Also add a failing unittest to verify AUTO_CHECKS = False suppresses it
+            (repo / "tests").mkdir()
+            (repo / "tests" / "test_fail.py").write_text(
+                "import unittest\nclass Bad(unittest.TestCase):\n    def test_bad(self): self.fail('boom')\n",
+                encoding="utf-8",
+            )
+
+            check_file = repo / "scripts" / "check"
+            orig = check_file.read_text(encoding="utf-8")
+            path_expr = f"{str(mock_bin)!r} + os.pathsep + os.environ.get('PATH', '')"
+
+            # 1) CHECK_ENV propagates env vars and PATH to both --fast and full mode
+            cfg_env = orig.replace(
+                "CHECK_ENV: dict[str, str] = {}",
+                f"CHECK_ENV = {{'SHIFTWARD_TEST_FLAG': 'ok', 'PATH': {path_expr}}}",
+            ).replace(
+                "CUSTOM_CHECKS: list[list[str]] = []",
+                "CUSTOM_CHECKS = [[sys.executable, '-c', \"import os, sys; sys.exit(0 if os.environ.get('SHIFTWARD_TEST_FLAG') == 'ok' else 1)\"]]",
+            )
+            check_file.write_text(cfg_env, encoding="utf-8")
+
+            fast_res = run(check_cmd(repo, "--fast"), repo)
+            self.assertEqual(fast_res.returncode, 0, fast_res.stdout + fast_res.stderr)
+            self.assertIn("[PASS] ruff (working tree)", fast_res.stdout)
+            self.assertTrue(marker.exists())
+            self.assertEqual(marker.read_text(encoding="utf-8").strip(), "ok")
+
+            # 2) AUTO_CHECKS = False suppresses built-in auto-detection in both --fast and full mode
+            marker.unlink()
+            cfg_no_auto = cfg_env.replace("AUTO_CHECKS = True", "AUTO_CHECKS = False")
+            check_file.write_text(cfg_no_auto, encoding="utf-8")
+
+            fast_no_auto = run(check_cmd(repo, "--fast"), repo)
+            self.assertEqual(fast_no_auto.returncode, 0, fast_no_auto.stdout + fast_no_auto.stderr)
+            self.assertNotIn("ruff", fast_no_auto.stdout)
+            self.assertFalse(marker.exists())
+
+            full_no_auto = run(check_cmd(repo), repo)
+            self.assertEqual(full_no_auto.returncode, 0, full_no_auto.stdout + full_no_auto.stderr)
+            self.assertNotIn("unittest", full_no_auto.stdout + full_no_auto.stderr)
+            self.assertIn(f"[PASS] {sys.executable}", full_no_auto.stdout)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
-# Contributing to DevRail
+# Contributing to ShiftWard
 
-Thank you for your interest in contributing. DevRail stays small on purpose so teams can audit and adopt it in minutes.
+Thank you for your interest in contributing. ShiftWard stays small on purpose so teams can audit and adopt it in minutes.
 
 ## Before you start
 

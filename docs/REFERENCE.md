@@ -1,39 +1,39 @@
 # CLI & Gate Reference
 
-Complete reference for installing `devr`, managing upgrades, configuring `./scripts/check`, and using optional domain packs.
+Complete reference for installing `shiftw`, managing upgrades, configuring `./scripts/check`, and using optional domain packs.
 
 ## Installation
 
 Requires Python 3.7+ and Git (Linux, macOS, WSL, or Windows with PowerShell/Git Bash). Project checks use your project's own tools.
 
-- **Short URL** (`https://senmao.org/devr.py` delegates to [scripts/install.py](../scripts/install.py) on `main`):
+- **Short URL** (`https://senmao.org/shiftw.py` delegates to [scripts/install.py](../scripts/install.py) on `main`):
   ```sh
-  curl -fsSL https://senmao.org/devr.py | python3 -
+  curl -fsSL https://senmao.org/shiftw.py | python3 -
   ```
 - **GitHub Raw**:
   ```sh
-  curl -fsSL https://raw.githubusercontent.com/smtian/dev-rail/main/scripts/install.py | python3 -
+  curl -fsSL https://raw.githubusercontent.com/smtian/shift-ward/main/scripts/install.py | python3 -
   ```
-- **Manual / offline checkout**: Clone the repository and run `python3 /path/to/dev-rail/init.py [target]` (defaults to `.`).
+- **Manual / offline checkout**: Clone the repository and run `python3 /path/to/shift-ward/init.py [target]` (defaults to `.`).
 
-The installer keeps DevRail in `~/.local/share/dev-rail` and links `~/.local/bin/devr`. Add `~/.local/bin` to your `PATH` if needed. Once installed, `devr` initializes projects completely offline.
+The installer keeps ShiftWard in `~/.local/share/shift-ward` and links `~/.local/bin/shiftw`. Add `~/.local/bin` to your `PATH` if needed. Once installed, `shiftw` initializes projects completely offline.
 
 ### Manage the installation
 
-- `devr --version` — Print semantic version (and Git revision when run from a Git checkout).
-- `devr update` — Fast-forward `~/.local/share/dev-rail` to `main`. It **never** modifies already initialized projects; future `devr` runs use the updated templates automatically.
-- `devr uninstall` (or `devr uninstall --purge`) — Remove the managed checkout and command link while leaving initialized projects intact.
-- To initialize directories literally named `update` or `uninstall`, pass `devr ./update` or `devr ./uninstall`.
+- `shiftw --version` — Print semantic version (and Git revision when run from a Git checkout).
+- `shiftw update` — Fast-forward `~/.local/share/shift-ward` to `main`. It **never** modifies already initialized projects; future `shiftw` runs use the updated templates automatically.
+- `shiftw uninstall` (or `shiftw uninstall --purge`) — Remove the managed checkout and command link while leaving initialized projects intact.
+- To initialize directories literally named `update` or `uninstall`, pass `shiftw ./update` or `shiftw ./uninstall`.
 
 ---
 
 ## Existing projects & upgrading the gate
 
-- **Non-destructive by default**: Running `devr` in an existing project leaves existing files untouched and runs `--fast` only on a check script it writes.
-- **Undo / clean an accidental init (`--clean`)**: Run `devr --clean` (preview with `devr --clean --dry-run`) to remove unmodified DevRail-generated files, prune empty directories created by DevRail, and unset `core.hooksPath` if it points to `.githooks`. Modified DevRail files are kept and unrelated files (such as a pre-existing `.github/workflows/ci.yml`) are skipped. Pass `devr --clean --force` to review and confirm each candidate file individually (`[y/N]`, default `N`) with its template-match status before deleting.
-- **Safe gate upgrade (`--update-gate`)**: Run `devr --update-gate` (preview with `devr --update-gate --dry-run`) to upgrade `scripts/check` and an existing `.githooks/pre-commit` while preserving `AGENTS.md`, `docs/`, and the `# --- Project Configuration ---` block in `scripts/check`. If the configuration markers were removed, it refuses to overwrite unless you also pass `--force`.
+- **Non-destructive by default**: Running `shiftw` in an existing project leaves existing files untouched and runs `--fast` only on a check script it writes.
+- **Undo / clean an accidental init (`--clean`)**: Run `shiftw --clean` (preview with `shiftw --clean --dry-run`) to remove unmodified ShiftWard-generated files, prune empty directories created by ShiftWard, and unset `core.hooksPath` if it points to `.githooks`. Modified ShiftWard files are kept and unrelated files (such as a pre-existing `.github/workflows/ci.yml`) are skipped. Pass `shiftw --clean --force` to review and confirm each candidate file individually (`[y/N]`, default `N`) with its template-match status before deleting.
+- **Safe gate upgrade (`--update-gate`)**: Run `shiftw --update-gate` (preview with `shiftw --update-gate --dry-run`) to upgrade `scripts/check` and an existing `.githooks/pre-commit` while preserving `AGENTS.md`, `docs/`, and the `# --- Project Configuration ---` block in `scripts/check`. If the configuration markers were removed, it refuses to overwrite unless you also pass `--force`.
 - **Full overwrite (`--force`)**: `--force` (without `--update-gate`) replaces all selected template files, including edited docs, scripts, and the hook. Preview with `--force --dry-run`. It does not override an existing `core.hooksPath`.
-- **Git hooks**: At a Git root, `devr` sets `git config core.hooksPath .githooks` only when writing a new gate and no existing hook setup is present. It preserves configured hook paths and non-sample hooks. To integrate manually, call `./scripts/check --fast` from your existing pre-commit hook. Because Git hook config is local, review `.githooks/pre-commit` after cloning before running `git config core.hooksPath .githooks`.
+- **Git hooks**: At a Git root, `shiftw` sets `git config core.hooksPath .githooks` only when writing a new gate and no existing hook setup is present. It preserves configured hook paths and non-sample hooks. To integrate manually, call `./scripts/check --fast` from your existing pre-commit hook. Because Git hook config is local, review `.githooks/pre-commit` after cloning before running `git config core.hooksPath .githooks`.
 
 ---
 
@@ -72,19 +72,25 @@ The gate detects stack checks at runtime (install dependencies in the environmen
 - **Python**:
   - **Lint**: With `pyproject.toml`, runs `ruff` from `.venv` or `PATH`.
   - **Typecheck (opt-in)**: When explicitly configured via `mypy.ini`, `.mypy.ini`, `pyrightconfig.json`, `ty.toml`, or `[tool.mypy]` / `[tool.basedpyright]` / `[tool.pyright]` / `[tool.ty]` in `pyproject.toml`, runs before tests via `uv run`, `pixi run`, `.venv`, or `PATH` (emits `[SKIP] <tool> unavailable` if missing, failing in `--strict`).
-  - **Tests**: With `pyproject.toml` and `tests/`, runs `pytest` via `uv`, `pixi`, `.venv`, or the current interpreter. Without `pyproject.toml`, `tests/**/test*.py` triggers `unittest` discovery (zero discovered cases fail).
+  - **Tests**: With `pyproject.toml` and `tests/`, runs `pytest` via `uv`, `pixi`, `.venv`, or the current interpreter. Without `pyproject.toml`, `unittest` discovery runs only when a `tests/**/test*.py` file explicitly imports `unittest` (zero discovered cases fail).
 - **Rust**: With `Cargo.toml`, runs `cargo clippy --all-targets -- -D warnings` and `cargo test` (`--locked` when `Cargo.lock` exists).
 - **Go**: With `go.mod`, runs `go vet ./...` and `go test ./...`.
 - **Node**: With `package.json`, runs declared `lint`, `typecheck`, `check`, and `test` scripts with `pnpm` (`pnpm-lock.yaml`), `yarn` (`yarn.lock`), `bun` (`bun.lock` / `bun.lockb`), or `npm`. Malformed `package.json` fails cleanly. Avoid calling `./scripts/check` recursively from `package.json`.
 
-### Custom checks
+### Custom checks & environment
 
-Add project-specific checks to `CUSTOM_CHECKS` in `scripts/check` (executed from the repo root without a shell). Edit `project_checks()` to replace an unsuitable default:
+Configure project-specific checks inside `# --- Project Configuration ---` in `scripts/check` so changes survive `shiftw --update-gate`:
+
+- `CUSTOM_CHECKS` — Extra commands run from the repo root without a shell.
+- `AUTO_CHECKS = False` — Disable built-in stack auto-detection (including `--fast` Ruff) while keeping doc/safety guards and `CUSTOM_CHECKS`.
+- `CHECK_ENV` — Environment variables merged on top of `os.environ` for both tool lookup (`PATH`) and command execution in full and `--fast` modes.
 
 ```python
+AUTO_CHECKS = True
+CHECK_ENV = {"CGO_ENABLED": "0"}
 CUSTOM_CHECKS = [
+    [sys.executable, "-m", "py_compile", "tests/pty/test_pty_matrix.py"],
     [sys.executable, "scripts/check_routes.py"],
-    [sys.executable, "tests/smoke.py"],
 ]
 ```
 
@@ -99,7 +105,7 @@ CUSTOM_CHECKS = [
 
 ## Using with other coding agents
 
-DevRail uses `AGENTS.md` as the single source of truth and keeps vendor-specific files out of `templates/`. If a tool looks for another filename (such as `CLAUDE.md`), create a symlink or a one-line pointer file in your repository:
+ShiftWard uses `AGENTS.md` as the single source of truth and keeps vendor-specific files out of `templates/`. If a tool looks for another filename (such as `CLAUDE.md`), create a symlink or a one-line pointer file in your repository:
 
 ```sh
 ln -s AGENTS.md CLAUDE.md

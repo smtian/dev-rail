@@ -22,6 +22,8 @@ DOC_BUDGETS = {
     "docs/STATUS.md": 50,
     "docs/LESSONS.md": 80,
 }
+AUTO_CHECKS = True
+CHECK_ENV: dict[str, str] = {}
 CUSTOM_CHECKS: list[list[str]] = []
 IGNORE_SAFETY_PATHS: list[str] = []
 # -----------------------------
@@ -37,6 +39,7 @@ FENCE_RE = re.compile(r"```.*?```", re.S)
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 TODO_RE = re.compile(r"\bTODO:")
+UNITTEST_RE = re.compile(r"^\s*(?:import\s+unittest\b|from\s+unittest\b)", re.M)
 SCAN_LIMIT = 1024 * 1024
 
 
@@ -151,66 +154,82 @@ def check_git_safety(staged) -> list[str]:
     return errs
 
 
-def resolve_python_tool(name: str, args: list[str]) -> tuple[str, list[str] | None]:
-    if (ROOT / "uv.lock").exists() and shutil.which("uv"):
+def has_unittest_files() -> bool:
+    tests_dir = ROOT / "tests"
+    if not tests_dir.is_dir():
+        return False
+    for path in tests_dir.rglob("test*.py"):
+        if not path.is_file():
+            continue
+        try:
+            if UNITTEST_RE.search(path.read_text(encoding="utf-8", errors="ignore")):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def resolve_python_tool(name: str, args: list[str], search_path: str | None) -> tuple[str, list[str] | None]:
+    if (ROOT / "uv.lock").exists() and shutil.which("uv", path=search_path):
         return name, ["uv", "run", name, *args]
-    if (ROOT / "pixi.toml").exists() and shutil.which("pixi"):
+    if (ROOT / "pixi.toml").exists() and shutil.which("pixi", path=search_path):
         return name, ["pixi", "run", name, *args]
     venv_tool = find_venv_tool(name)
     if venv_tool:
         return name, [venv_tool, *args]
-    path_tool = shutil.which(name)
+    path_tool = shutil.which(name, path=search_path)
     if path_tool:
         return name, [path_tool, *args]
     return f"{name} unavailable", None
 
 
-def python_typecheck_checks(pyproject_text: str):
+def python_typecheck_checks(pyproject_text: str, search_path: str | None):
     if (ROOT / "mypy.ini").exists() or (ROOT / ".mypy.ini").exists() or re.search(r"^\[tool\.mypy(?:\.|\]|\s)", pyproject_text, re.M):
-        yield resolve_python_tool("mypy", ["."])
+        yield resolve_python_tool("mypy", ["."], search_path)
 
     has_basedpyright = bool(re.search(r"^\[tool\.basedpyright(?:\.|\]|\s)", pyproject_text, re.M))
     has_pyright = (ROOT / "pyrightconfig.json").exists() or bool(re.search(r"^\[tool\.pyright(?:\.|\]|\s)", pyproject_text, re.M))
     if has_basedpyright:
-        yield resolve_python_tool("basedpyright", [])
+        yield resolve_python_tool("basedpyright", [], search_path)
     elif has_pyright:
-        label, cmd = resolve_python_tool("pyright", [])
+        label, cmd = resolve_python_tool("pyright", [], search_path)
         if cmd is None:
-            alt_label, alt_cmd = resolve_python_tool("basedpyright", [])
+            alt_label, alt_cmd = resolve_python_tool("basedpyright", [], search_path)
             if alt_cmd is not None:
                 label, cmd = alt_label, alt_cmd
         yield label, cmd
 
     if (ROOT / "ty.toml").exists() or re.search(r"^\[tool\.ty(?:\.|\]|\s)", pyproject_text, re.M):
-        yield resolve_python_tool("ty", ["check"])
+        yield resolve_python_tool("ty", ["check"], search_path)
 
 
-def project_checks(errs: list[str]):
-    pyproject = ROOT / "pyproject.toml"
-    pyproject_text = pyproject.read_text(encoding="utf-8") if pyproject.exists() else ""
-    if pyproject.exists():
-        ruff = find_venv_tool("ruff") or shutil.which("ruff")
-        if ruff:
-            yield "ruff", [ruff, "check", "."]
+def project_checks(errs: list[str], search_path: str | None):
+    if globals().get("AUTO_CHECKS", True):
+        pyproject = ROOT / "pyproject.toml"
+        pyproject_text = pyproject.read_text(encoding="utf-8") if pyproject.exists() else ""
+        if pyproject.exists():
+            ruff = find_venv_tool("ruff") or shutil.which("ruff", path=search_path)
+            if ruff:
+                yield "ruff", [ruff, "check", "."]
 
-    yield from python_typecheck_checks(pyproject_text)
+        yield from python_typecheck_checks(pyproject_text, search_path)
 
-    if pyproject.exists():
-        if (ROOT / "tests").is_dir():
-            venv_pytest = find_venv_tool("pytest")
-            if (ROOT / "uv.lock").exists() and shutil.which("uv"):
-                yield "pytest", ["uv", "run", "pytest", "-q"]
-            elif (ROOT / "pixi.toml").exists() and shutil.which("pixi"):
-                yield "pytest", ["pixi", "run", "pytest", "-q"]
-            elif venv_pytest:
-                yield "pytest", [venv_pytest, "-q"]
-            elif importlib.util.find_spec("pytest") is not None:
-                yield "pytest", [sys.executable, "-m", "pytest", "-q"]
-            else:
-                yield "pytest unavailable", None
-    elif any((ROOT / "tests").rglob("test*.py")):
-        # The unittest CLI exits successfully even when discovery finds no tests.
-        yield "unittest", [sys.executable, "-c", """
+        if pyproject.exists():
+            if (ROOT / "tests").is_dir():
+                venv_pytest = find_venv_tool("pytest")
+                if (ROOT / "uv.lock").exists() and shutil.which("uv", path=search_path):
+                    yield "pytest", ["uv", "run", "pytest", "-q"]
+                elif (ROOT / "pixi.toml").exists() and shutil.which("pixi", path=search_path):
+                    yield "pytest", ["pixi", "run", "pytest", "-q"]
+                elif venv_pytest:
+                    yield "pytest", [venv_pytest, "-q"]
+                elif importlib.util.find_spec("pytest") is not None:
+                    yield "pytest", [sys.executable, "-m", "pytest", "-q"]
+                else:
+                    yield "pytest unavailable", None
+        elif has_unittest_files():
+            # The unittest CLI exits successfully even when discovery finds no tests.
+            yield "unittest", [sys.executable, "-c", """
 import unittest
 suite = unittest.defaultTestLoader.discover("tests")
 if not suite.countTestCases():
@@ -218,36 +237,36 @@ if not suite.countTestCases():
 raise SystemExit(not unittest.TextTestRunner().run(suite).wasSuccessful())
 """]
 
-    if (ROOT / "Cargo.toml").exists():
-        yield "cargo clippy", ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"]
-        locked = ["--locked"] if (ROOT / "Cargo.lock").exists() else []
-        yield "cargo test", ["cargo", "test", *locked]
+        if (ROOT / "Cargo.toml").exists():
+            yield "cargo clippy", ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"]
+            locked = ["--locked"] if (ROOT / "Cargo.lock").exists() else []
+            yield "cargo test", ["cargo", "test", *locked]
 
-    if (ROOT / "go.mod").exists():
-        yield "go vet", ["go", "vet", "./..."]
-        yield "go test", ["go", "test", "./..."]
+        if (ROOT / "go.mod").exists():
+            yield "go vet", ["go", "vet", "./..."]
+            yield "go test", ["go", "test", "./..."]
 
-    if (ROOT / "package.json").exists():
-        try:
-            pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            errs.append(f"Invalid JSON in package.json: {exc.msg} (line {exc.lineno})")
-            pkg = None
-        if isinstance(pkg, dict):
-            scripts = pkg.get("scripts", {})
-            if isinstance(scripts, dict):
-                if (ROOT / "pnpm-lock.yaml").exists():
-                    pm = "pnpm"
-                elif (ROOT / "yarn.lock").exists():
-                    pm = "yarn"
-                elif (ROOT / "bun.lock").exists() or (ROOT / "bun.lockb").exists():
-                    pm = "bun"
-                else:
-                    pm = "npm"
-                for key in ("lint", "typecheck", "check", "test"):
-                    val = scripts.get(key, "")
-                    if val and "no test specified" not in val:
-                        yield f"{pm} {key}", [pm, "run", key]
+        if (ROOT / "package.json").exists():
+            try:
+                pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+            except json.JSONDecodeError as exc:
+                errs.append(f"Invalid JSON in package.json: {exc.msg} (line {exc.lineno})")
+                pkg = None
+            if isinstance(pkg, dict):
+                scripts = pkg.get("scripts", {})
+                if isinstance(scripts, dict):
+                    if (ROOT / "pnpm-lock.yaml").exists():
+                        pm = "pnpm"
+                    elif (ROOT / "yarn.lock").exists():
+                        pm = "yarn"
+                    elif (ROOT / "bun.lock").exists() or (ROOT / "bun.lockb").exists():
+                        pm = "bun"
+                    else:
+                        pm = "npm"
+                    for key in ("lint", "typecheck", "check", "test"):
+                        val = scripts.get(key, "")
+                        if val and "no test specified" not in val:
+                            yield f"{pm} {key}", [pm, "run", key]
 
     for cmd in CUSTOM_CHECKS:
         yield cmd[0], cmd
@@ -260,6 +279,8 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--strict", action="store_true", help="Fail on skipped checks")
     args = parser.parse_args(argv)
 
+    run_env = {**os.environ, **globals().get("CHECK_ENV", {})}
+    search_path = run_env.get("PATH")
     errs = check_docs(args.strict)
     skipped = []
     staged = []
@@ -273,13 +294,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.fast:
         checks = []
-        ruff = find_venv_tool("ruff") or shutil.which("ruff")
-        if ruff:
-            py = [str(p) for p, _ in staged if p.suffix == ".py" and (ROOT / p).is_file()]
-            if py:
-                checks.append(("ruff (working tree)", [ruff, "check", "--", *py]))
+        if globals().get("AUTO_CHECKS", True):
+            ruff = find_venv_tool("ruff") or shutil.which("ruff", path=search_path)
+            if ruff:
+                py = [str(p) for p, _ in staged if p.suffix == ".py" and (ROOT / p).is_file()]
+                if py:
+                    checks.append(("ruff (working tree)", [ruff, "check", "--", *py]))
     else:
-        checks = list(project_checks(errs))
+        checks = list(project_checks(errs, search_path))
         if not checks:
             skipped.append("No project checks detected. Configure CUSTOM_CHECKS in scripts/check")
 
@@ -287,10 +309,10 @@ def main(argv: list[str] | None = None) -> int:
         if cmd is None:
             skipped.append(label)
             continue
-        resolved = shutil.which(cmd[0]) or (cmd[0] if Path(cmd[0]).is_file() else None)
+        resolved = shutil.which(cmd[0], path=search_path) or (cmd[0] if Path(cmd[0]).is_file() else None)
         if not resolved:
             skipped.append(f"{label} requires {cmd[0]}")
-        elif subprocess.run([resolved, *cmd[1:]], cwd=str(ROOT)).returncode:
+        elif subprocess.run([resolved, *cmd[1:]], cwd=str(ROOT), env=run_env).returncode:
             errs.append(f"{label} failed")
         else:
             print(f"[PASS] {label}")

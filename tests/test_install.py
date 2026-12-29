@@ -20,9 +20,9 @@ class InstallTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
         self.remote = self.home / "remote"
-        self.install_dir = self.home / ".local" / "share" / "dev-rail"
+        self.install_dir = self.home / ".local" / "share" / "shift-ward"
         self.bin_dir = self.home / ".local" / "bin"
-        self.cmd = self.bin_dir / ("devr.cmd" if os.name == "nt" else "devr")
+        self.cmd = self.bin_dir / ("shiftw.cmd" if os.name == "nt" else "shiftw")
         self.env = dict(
             os.environ,
             HOME=str(self.home),
@@ -31,7 +31,7 @@ class InstallTests(unittest.TestCase):
             GIT_CONFIG_GLOBAL=os.devnull,
             GIT_CONFIG_COUNT="1",
             GIT_CONFIG_KEY_0=f"url.{self.remote}.insteadOf",
-            GIT_CONFIG_VALUE_0="https://github.com/smtian/dev-rail.git",
+            GIT_CONFIG_VALUE_0="https://github.com/smtian/shift-ward.git",
         )
         self.run_cmd("git", "init", "-b", "main", str(self.remote))
         shutil.copy(ROOT / "init.py", self.remote / "init.py")
@@ -60,7 +60,7 @@ class InstallTests(unittest.TestCase):
 
     def test_fresh_install_and_update(self) -> None:
         res = self.run_cmd(sys.executable, str(INSTALL_PY))
-        self.assertIn("DevRail installed at", res.stdout)
+        self.assertIn("ShiftWard installed at", res.stdout)
         self.assertTrue((self.install_dir / "init.py").is_file())
         self.assertTrue(self.cmd.exists() or self.cmd.is_symlink())
 

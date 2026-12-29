@@ -80,7 +80,7 @@ Long instruction files degrade agent compliance. Once a check enforces an invari
 
 ## Shared context files & budgets
 
-DevRail enforces line limits on generated docs in `./scripts/check` so context stays sharp:
+ShiftWard enforces line limits on generated docs in `./scripts/check` so context stays sharp:
 
 | File | Purpose | Limit | When to update / prune |
 | --- | --- | --- | --- |

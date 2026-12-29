@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-command project initializer for DevRail."""
+"""One-command project initializer for ShiftWard."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 TEMPLATES = ROOT / "templates"
 VERSION = "0.2.1"
-MANAGED_MARKERS = ("# devrail-managed", ":: devrail-managed")
+MANAGED_MARKERS = ("# shiftward-managed", ":: shiftward-managed")
 CONFIG_START = "# --- Project Configuration ---"
 CONFIG_END = "# -----------------------------"
 
@@ -54,7 +54,7 @@ CLEANUP_DIRS: tuple[Path, ...] = (
     Path(".github"),
 )
 
-DEVRAIL_SIGNATURES: dict[Path, tuple[str, ...]] = {
+SHIFTWARD_SIGNATURES: dict[Path, tuple[str, ...]] = {
     Path("AGENTS.md"): ("./scripts/check", "docs/LESSONS.md", "docs/STATUS.md"),
     Path("docs/DESIGN.md"): ("Describe the system **as it exists today**", "## Decision Log (ADR)"),
     Path("docs/STATUS.md"): ("Keep only what the next session cannot easily recover from Git",),
@@ -66,16 +66,16 @@ DEVRAIL_SIGNATURES: dict[Path, tuple[str, ...]] = {
 }
 
 CLEAN_LABELS: dict[str, str] = {
-    "template": "matches DevRail template",
-    "modified": "modified DevRail file",
-    "foreign": "WARNING: not DevRail-managed",
+    "template": "matches ShiftWard template",
+    "modified": "modified ShiftWard file",
+    "foreign": "WARNING: not ShiftWard-managed",
 }
 
 
 def classify_clean_file(rel_src: Path, rel_dst: Path, content: str, project_name: str) -> str:
     if matches_template(TEMPLATES / rel_src, content, project_name):
         return "template"
-    sigs = DEVRAIL_SIGNATURES.get(rel_dst, ())
+    sigs = SHIFTWARD_SIGNATURES.get(rel_dst, ())
     if any(sig in content for sig in sigs):
         return "modified"
     return "foreign"
@@ -115,7 +115,7 @@ def matches_template(src: Path, content: str, project_name: str) -> bool:
     return False
 
 
-def is_devrail_hook_configured(target: Path) -> bool:
+def is_shiftward_hook_configured(target: Path) -> bool:
     try:
         top = subprocess.run(
             ["git", "-C", str(target), "rev-parse", "--show-toplevel"],
@@ -155,7 +155,7 @@ def clean_target(target: Path, project_name: str, dry_run: bool, force: bool, pa
         candidates.append((dst, status))
 
     hook_dst = target / ".githooks" / "pre-commit"
-    hook_configured = is_devrail_hook_configured(target)
+    hook_configured = is_shiftward_hook_configured(target)
 
     if not candidates and not (hook_configured and not hook_dst.exists()):
         print("nothing to clean")
@@ -186,9 +186,9 @@ def clean_target(target: Path, project_name: str, dry_run: bool, force: bool, pa
         for dst in to_remove:
             print(f"remove {dst.relative_to(target)}")
         for dst in kept:
-            print(f"keep   {dst.relative_to(target)} (modified DevRail file; pass --force to review and remove)")
+            print(f"keep   {dst.relative_to(target)} (modified ShiftWard file; pass --force to review and remove)")
         for dst in skipped:
-            print(f"skip   {dst.relative_to(target)} (not DevRail-managed)")
+            print(f"skip   {dst.relative_to(target)} (not ShiftWard-managed)")
         if unhook_preview:
             print("unhook git config --local --unset core.hooksPath")
 
@@ -266,8 +266,8 @@ def version_string() -> str:
     try:
         sha = git("rev-parse", "--short", "HEAD")
     except (OSError, subprocess.CalledProcessError):
-        return f"DevRail {VERSION}"
-    return f"DevRail {VERSION} ({sha})" if sha else f"DevRail {VERSION}"
+        return f"ShiftWard {VERSION}"
+    return f"ShiftWard {VERSION} ({sha})" if sha else f"ShiftWard {VERSION}"
 
 
 def extract_config_block(text: str) -> str | None:
@@ -327,16 +327,16 @@ def rmtree(path: Path) -> None:
 
 
 def manage(action: str) -> None:
-    link = Path.home() / ".local/bin/devr"
-    cmd_link = Path.home() / ".local/bin/devr.cmd"
-    install = Path.home() / ".local/share/dev-rail"
+    link = Path.home() / ".local/bin/shiftw"
+    cmd_link = Path.home() / ".local/bin/shiftw.cmd"
+    install = Path.home() / ".local/share/shift-ward"
     entry = install / "init.py"
     has_managed_link = is_managed_command(link, entry) or (
         os.name == "nt" and is_managed_command(cmd_link, entry)
     )
     if (install.is_symlink() or ROOT != install.resolve() or not has_managed_link
             or not (ROOT / ".git").is_dir()
-            or git("config", "--get", "remote.origin.url") != "https://github.com/smtian/dev-rail.git"):
+            or git("config", "--get", "remote.origin.url") != "https://github.com/smtian/shift-ward.git"):
         sys.exit("Only the senmao.org installation can be managed here.")
     if current_branch() != "main" or git("status", "--porcelain", "--ignored"):
         sys.exit("Expected a clean main checkout. Preserve your changes first.")
@@ -353,27 +353,27 @@ def manage(action: str) -> None:
         if is_managed_command(target_link, entry):
             target_link.unlink()
     rmtree(ROOT)
-    print("DevRail removed. Project files and hooks are unchanged.")
+    print("ShiftWard removed. Project files and hooks are unchanged.")
 
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] in ("update", "uninstall"):
-        command = argparse.ArgumentParser(prog=f"devr {argv[0]}", allow_abbrev=False)
+        command = argparse.ArgumentParser(prog=f"shiftw {argv[0]}", allow_abbrev=False)
         if argv[0] == "uninstall":
             command.add_argument("--purge", action="store_true", help="No separate user config to remove")
         command.parse_args(argv[1:])
         try:
             manage(argv[0])
         except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
-            sys.exit(f"DevRail {argv[0]} failed: {error}")
+            sys.exit(f"ShiftWard {argv[0]} failed: {error}")
         return 0
     if argv == ["--version"]:
         print(version_string())
         return 0
     parser = argparse.ArgumentParser(
-        epilog="Manage: devr --version | devr update | devr uninstall [--purge]",
-        prog="devr",
+        epilog="Manage: shiftw --version | shiftw update | shiftw uninstall [--purge]",
+        prog="shiftw",
         description="Initialize minimal, Shift-Left agent guidance in a repository.",
     )
     parser.add_argument("target", nargs="?", default=".", help="Target directory (default: .)")
@@ -387,7 +387,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--clean",
         action="store_true",
-        help="Remove unmodified DevRail-generated files and unset .githooks (use --force for per-file interactive confirmation)",
+        help="Remove unmodified ShiftWard-generated files and unset .githooks (use --force for per-file interactive confirmation)",
     )
     parser.add_argument("--dry-run", action="store_true", help="Preview actions without modifying files")
     parser.add_argument("--force", action="store_true", help="Overwrite existing files (or prompt per file with --clean)")
@@ -411,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:
         if check_bin.is_symlink() or not is_within(check_bin.resolve(), target):
             parser.error(f"Refusing to write through a symlink: {check_bin}")
         if not check_bin.is_file():
-            sys.exit("No existing scripts/check found. Run `devr` to initialize the project first.")
+            sys.exit("No existing scripts/check found. Run `shiftw` to initialize the project first.")
         update_hook = hook_bin.exists() or hook_bin.is_symlink()
         if update_hook and (hook_bin.is_symlink() or not is_within(hook_bin.resolve(), target)):
             parser.error(f"Refusing to write through a symlink: {hook_bin}")
@@ -420,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
         config_block = extract_config_block(old_text)
         if config_block is None and not args.force:
             sys.exit(
-                "Existing scripts/check has no DevRail configuration block. "
+                "Existing scripts/check has no ShiftWard configuration block. "
                 "Review manually or pass --update-gate --force to reset it."
             )
         rendered_check = render((TEMPLATES / "scripts" / "check").read_text(encoding="utf-8"), mapping)

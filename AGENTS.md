@@ -1,4 +1,4 @@
-# AGENTS.md — DevRail
+# AGENTS.md — ShiftWard
 
 Minimal, Shift-Left template kit and one-command initializer (`init.py`) for guiding AI coding agents.
 

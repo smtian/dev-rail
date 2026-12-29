@@ -1,4 +1,4 @@
-"""Install or update DevRail for the current user."""
+"""Install or update ShiftWard for the current user."""
 
 import os
 from pathlib import Path
@@ -8,8 +8,8 @@ import stat
 import subprocess
 import sys
 
-REPO = "https://github.com/smtian/dev-rail.git"
-MANAGED_MARKERS = ("# devrail-managed", ":: devrail-managed")
+REPO = "https://github.com/smtian/shift-ward.git"
+MANAGED_MARKERS = ("# shiftward-managed", ":: shiftward-managed")
 
 
 def git_env():
@@ -88,7 +88,7 @@ def python3_on_path_compatible():
 def write_posix_wrapper(command, entry):
     py = Path(sys.executable).as_posix() if os.name == "nt" else sys.executable
     target = entry.as_posix() if os.name == "nt" else str(entry)
-    content = f"#!/bin/sh\n# devrail-managed\nexec {shlex.quote(py)} {shlex.quote(target)} \"$@\"\n"
+    content = f"#!/bin/sh\n# shiftward-managed\nexec {shlex.quote(py)} {shlex.quote(target)} \"$@\"\n"
     if command.is_symlink():
         command.unlink()
     command.write_text(content, encoding="utf-8")
@@ -97,7 +97,7 @@ def write_posix_wrapper(command, entry):
 
 
 def write_windows_cmd(command_cmd, entry):
-    content = f'@echo off\r\n:: devrail-managed\r\n"{sys.executable}" "{entry}" %*\r\n'
+    content = f'@echo off\r\n:: shiftward-managed\r\n"{sys.executable}" "{entry}" %*\r\n'
     if command_cmd.is_symlink():
         command_cmd.unlink()
     command_cmd.write_text(content, encoding="utf-8")
@@ -106,16 +106,16 @@ def write_windows_cmd(command_cmd, entry):
 def install():
     if sys.version_info < (3, 7):
         ver = ".".join(str(x) for x in sys.version_info[:3])
-        sys.exit(f"DevRail requires Python 3.7+ (found {ver}).")
+        sys.exit(f"ShiftWard requires Python 3.7+ (found {ver}).")
     if not check_git():
         hint = " (run: xcode-select --install)" if sys.platform == "darwin" else ""
-        sys.exit(f"DevRail requires a working Git installation{hint}.")
+        sys.exit(f"ShiftWard requires a working Git installation{hint}.")
 
     home = Path.home()
-    root = home / ".local/share/dev-rail"
+    root = home / ".local/share/shift-ward"
     bin_dir = home / ".local/bin"
-    command = bin_dir / "devr"
-    command_cmd = bin_dir / "devr.cmd"
+    command = bin_dir / "shiftw"
+    command_cmd = bin_dir / "shiftw.cmd"
     entry = root / "init.py"
 
     for target in ((command, command_cmd) if os.name == "nt" else (command,)):
@@ -127,7 +127,7 @@ def install():
         sys.exit(f"Refusing to install through a symlink at {root}")
     if root.exists():
         if not (root / ".git").is_dir() or git(root, "config", "--get", "remote.origin.url") != REPO:
-            sys.exit(f"Expected a DevRail checkout at {root}")
+            sys.exit(f"Expected a ShiftWard checkout at {root}")
         if current_branch(root) != "main" or git(root, "status", "--porcelain"):
             sys.exit(f"Expected a clean main branch at {root}")
         git(root, "fetch", "origin", "main")
@@ -143,7 +143,7 @@ def install():
         )
 
     if not entry.is_file() or not (root / "templates").is_dir():
-        sys.exit(f"Incomplete DevRail installation at {root}")
+        sys.exit(f"Incomplete ShiftWard installation at {root}")
     if os.name != "nt" and not os.access(str(entry), os.X_OK):
         entry.chmod(entry.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
@@ -165,18 +165,18 @@ def install():
             write_posix_wrapper(command, entry)
         installed = command
 
-    print(f"DevRail installed at {installed}")
-    found = shutil.which("devr")
+    print(f"ShiftWard installed at {installed}")
+    found = shutil.which("shiftw")
     if not found or Path(found).resolve() != installed.resolve():
         if os.name == "nt":
             print(f'To use this installation, add "{bin_dir}" to your PATH.')
         else:
             print('To use this installation, run: export PATH="$HOME/.local/bin:$PATH"')
-    print("In your project, run: devr --dry-run")
+    print("In your project, run: shiftw --dry-run")
 
 
 if __name__ == "__main__":
     try:
         install()
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
-        sys.exit(f"DevRail installation failed: {error}")
+        sys.exit(f"ShiftWard installation failed: {error}")

@@ -1,6 +1,15 @@
 # Changelog
 
-All notable changes to DevRail are documented in this file.
+All notable changes to ShiftWard are documented in this file.
+
+## [Unreleased]
+
+### Changed
+- Renamed the project from DevRail (`dev-rail` / `devr`) to **ShiftWard** (`shift-ward` / `shiftw`), updating managed paths to `~/.local/share/shift-ward` and `~/.local/bin/shiftw`.
+- Without `pyproject.toml`, fallback `unittest` discovery in `templates/scripts/check` now triggers only when a `tests/**/test*.py` file explicitly imports `unittest`, preventing false positives in multi-stack repositories.
+
+### Added
+- Upgrade-safe `AUTO_CHECKS` and `CHECK_ENV` options inside `# --- Project Configuration ---` in `templates/scripts/check` (preserved by `shiftw --update-gate` and effective in both full and `--fast` modes).
 
 ## [0.2.1] - 2026-12-29
 
