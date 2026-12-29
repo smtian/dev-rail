@@ -2,6 +2,11 @@
 
 All notable changes to DevRail are documented in this file.
 
+## [0.2.1] - 2026-12-29
+
+### Fixed
+- `devr --clean --force` now classifies every candidate file (`matches DevRail template`, `modified DevRail file`, or `WARNING: not DevRail-managed`) and prompts for explicit per-file `[y/N]` confirmation (default `N`) so pre-existing user files like `.github/workflows/ci.yml` are never deleted silently.
+
 ## [0.1.1] - 2026-12-29
 
 ### Added

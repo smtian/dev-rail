@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 TEMPLATES = ROOT / "templates"
-VERSION = "0.1.1"
+VERSION = "0.2.1"
 MANAGED_MARKERS = ("# devrail-managed", ":: devrail-managed")
 CONFIG_START = "# --- Project Configuration ---"
 CONFIG_END = "# -----------------------------"
@@ -53,6 +53,42 @@ CLEANUP_DIRS: tuple[Path, ...] = (
     Path(".github/workflows"),
     Path(".github"),
 )
+
+DEVRAIL_SIGNATURES: dict[Path, tuple[str, ...]] = {
+    Path("AGENTS.md"): ("./scripts/check", "docs/LESSONS.md", "docs/STATUS.md"),
+    Path("docs/DESIGN.md"): ("Describe the system **as it exists today**", "## Decision Log (ADR)"),
+    Path("docs/STATUS.md"): ("Keep only what the next session cannot easily recover from Git",),
+    Path("docs/LESSONS.md"): ("Only for pitfalls that cannot be enforced", "Curated pitfalls only"),
+    Path("docs/EXPERIMENTS.md"): ("# Experiment Ledger", "Log every benchmark or algorithm evaluation reproducibly"),
+    Path("scripts/check"): ("# --- Project Configuration ---", "Shift-Left repository gate"),
+    Path(".githooks/pre-commit"): ("./scripts/check --fast",),
+    Path(".github/workflows/ci.yml"): ("Run Shift-Left Check", "./scripts/check --strict"),
+}
+
+CLEAN_LABELS: dict[str, str] = {
+    "template": "matches DevRail template",
+    "modified": "modified DevRail file",
+    "foreign": "WARNING: not DevRail-managed",
+}
+
+
+def classify_clean_file(rel_src: Path, rel_dst: Path, content: str, project_name: str) -> str:
+    if matches_template(TEMPLATES / rel_src, content, project_name):
+        return "template"
+    sigs = DEVRAIL_SIGNATURES.get(rel_dst, ())
+    if any(sig in content for sig in sigs):
+        return "modified"
+    return "foreign"
+
+
+def confirm_remove(rel: Path, status: str) -> bool:
+    prompt = f"Remove {rel} [{CLEAN_LABELS[status]}]? [y/N]: "
+    try:
+        answer = input(prompt)
+    except EOFError:
+        print()
+        return False
+    return answer.strip().lower() in ("y", "yes")
 
 
 def make_mapping(project_name: str, today: str, bio: bool) -> dict[str, str]:
@@ -101,8 +137,7 @@ def clean_target(target: Path, project_name: str, dry_run: bool, force: bool, pa
         print("nothing to clean (target directory does not exist)")
         return 0
 
-    to_remove: list[Path] = []
-    kept: list[Path] = []
+    candidates: list[tuple[Path, str]] = []
     for rel_src, rel_dst in MANAGED_TEMPLATES:
         dst = target / rel_dst
         if not dst.exists() and not dst.is_symlink():
@@ -111,43 +146,67 @@ def clean_target(target: Path, project_name: str, dry_run: bool, force: bool, pa
             parser.error(f"Refusing to remove through a symlink: {dst}")
         if not dst.is_file():
             continue
-        if force:
-            to_remove.append(dst)
-            continue
         try:
             content = dst.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
-            kept.append(dst)
+            candidates.append((dst, "foreign"))
             continue
-        if matches_template(TEMPLATES / rel_src, content, project_name):
-            to_remove.append(dst)
-        else:
-            kept.append(dst)
+        status = classify_clean_file(rel_src, rel_dst, content, project_name)
+        candidates.append((dst, status))
 
     hook_dst = target / ".githooks" / "pre-commit"
-    unhook = is_devrail_hook_configured(target) and (hook_dst in to_remove or not hook_dst.exists())
+    hook_configured = is_devrail_hook_configured(target)
 
-    for dst in to_remove:
-        print(f"remove {dst.relative_to(target)}")
-    for dst in kept:
-        print(f"keep   {dst.relative_to(target)} (modified; pass --force to remove)")
-    if unhook:
-        print("unhook git config --local --unset core.hooksPath")
-
-    if not to_remove and not kept and not unhook:
+    if not candidates and not (hook_configured and not hook_dst.exists()):
         print("nothing to clean")
         return 0
-    if dry_run:
-        print("dry-run complete (no files removed)")
-        return 0
 
-    for dst in to_remove:
-        dst.unlink()
+    if force:
+        if dry_run:
+            for dst, status in candidates:
+                print(f"prompt {dst.relative_to(target)} ({CLEAN_LABELS[status]})")
+            if hook_configured:
+                print("unhook git config --local --unset core.hooksPath (if .githooks/pre-commit is removed)")
+            print("dry-run complete (no files removed)")
+            return 0
+
+        for dst, status in candidates:
+            rel = dst.relative_to(target)
+            if confirm_remove(rel, status):
+                dst.unlink()
+                print(f"remove {rel}")
+            else:
+                print(f"keep   {rel}")
+    else:
+        to_remove = [dst for dst, status in candidates if status == "template"]
+        kept = [dst for dst, status in candidates if status == "modified"]
+        skipped = [dst for dst, status in candidates if status == "foreign"]
+        unhook_preview = hook_configured and (hook_dst in to_remove or not hook_dst.exists())
+
+        for dst in to_remove:
+            print(f"remove {dst.relative_to(target)}")
+        for dst in kept:
+            print(f"keep   {dst.relative_to(target)} (modified DevRail file; pass --force to review and remove)")
+        for dst in skipped:
+            print(f"skip   {dst.relative_to(target)} (not DevRail-managed)")
+        if unhook_preview:
+            print("unhook git config --local --unset core.hooksPath")
+
+        if dry_run:
+            print("dry-run complete (no files removed)")
+            return 0
+
+        for dst in to_remove:
+            dst.unlink()
+
     for rel_dir in CLEANUP_DIRS:
         folder = target / rel_dir
         if folder.is_dir() and not folder.is_symlink() and not any(folder.iterdir()):
             folder.rmdir()
-    if unhook:
+
+    if hook_configured and not hook_dst.exists():
+        if force:
+            print("unhook git config --local --unset core.hooksPath")
         subprocess.run(
             ["git", "-C", str(target), "config", "--local", "--unset", "core.hooksPath"],
             check=True,
@@ -328,10 +387,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--clean",
         action="store_true",
-        help="Remove unmodified DevRail-generated files and unset .githooks (use --force to also remove edited files)",
+        help="Remove unmodified DevRail-generated files and unset .githooks (use --force for per-file interactive confirmation)",
     )
     parser.add_argument("--dry-run", action="store_true", help="Preview actions without modifying files")
-    parser.add_argument("--force", action="store_true", help="Overwrite existing files (or remove modified files with --clean)")
+    parser.add_argument("--force", action="store_true", help="Overwrite existing files (or prompt per file with --clean)")
     args = parser.parse_args(argv)
 
     if args.update_gate and args.clean:
