@@ -14,26 +14,26 @@ Requires Python 3.7+ and Git (Linux, macOS, WSL, or Windows with PowerShell/Git 
   ```sh
   curl -fsSL https://raw.githubusercontent.com/smtian/shift-ward/main/scripts/install.py | python3 -
   ```
-- **Manual / offline checkout**: Clone the repository and run `python3 /path/to/shift-ward/init.py [target]` (defaults to `.`).
+- **Manual / offline checkout**: Clone the repository and run `python3 /path/to/shift-ward/init.py init [target]` (defaults to `.`).
 
 The installer keeps ShiftWard in `~/.local/share/shift-ward` and links `~/.local/bin/shiftw`. Add `~/.local/bin` to your `PATH` if needed. Once installed, `shiftw` initializes projects completely offline.
 
 ### Manage the installation
 
 - `shiftw --version` — Print semantic version (and Git revision when run from a Git checkout).
-- `shiftw update` — Fast-forward `~/.local/share/shift-ward` to `main`. It **never** modifies already initialized projects; future `shiftw` runs use the updated templates automatically.
+- `shiftw update` — Fast-forward `~/.local/share/shift-ward` to `main`. It **never** modifies already initialized projects; future `shiftw init` runs use the updated templates automatically.
 - `shiftw uninstall` (or `shiftw uninstall --purge`) — Remove the managed checkout and command link while leaving initialized projects intact.
-- To initialize directories literally named `update` or `uninstall`, pass `shiftw ./update` or `shiftw ./uninstall`.
+- Running bare `shiftw` prints usage help and exits `0` without modifying any files; all actions require an explicit subcommand (`init`, `update-gate`, `clean`, `update`, or `uninstall`).
 
 ---
 
 ## Existing projects & upgrading the gate
 
-- **Non-destructive by default**: Running `shiftw` in an existing project leaves existing files untouched and runs `--fast` only on a check script it writes.
-- **Undo / clean an accidental init (`--clean`)**: Run `shiftw --clean` (preview with `shiftw --clean --dry-run`) to remove unmodified ShiftWard-generated files, prune empty directories created by ShiftWard, and unset `core.hooksPath` if it points to `.githooks`. Modified ShiftWard files are kept and unrelated files (such as a pre-existing `.github/workflows/ci.yml`) are skipped. Pass `shiftw --clean --force` to review and confirm each candidate file individually (`[y/N]`, default `N`) with its template-match status before deleting.
-- **Safe gate upgrade (`--update-gate`)**: Run `shiftw --update-gate` (preview with `shiftw --update-gate --dry-run`) to upgrade `scripts/check` and an existing `.githooks/pre-commit` while preserving `AGENTS.md`, `docs/`, and the `# --- Project Configuration ---` block in `scripts/check`. If the configuration markers were removed, it refuses to overwrite unless you also pass `--force`.
-- **Full overwrite (`--force`)**: `--force` (without `--update-gate`) replaces all selected template files, including edited docs, scripts, and the hook. Preview with `--force --dry-run`. It does not override an existing `core.hooksPath`.
-- **Git hooks**: At a Git root, `shiftw` sets `git config core.hooksPath .githooks` only when writing a new gate and no existing hook setup is present. It preserves configured hook paths and non-sample hooks. To integrate manually, call `./scripts/check --fast` from your existing pre-commit hook. Because Git hook config is local, review `.githooks/pre-commit` after cloning before running `git config core.hooksPath .githooks`.
+- **Non-destructive by default**: Running `shiftw init` in an existing project leaves existing files untouched and runs `--fast` only on a check script it writes.
+- **Undo / clean an accidental init (`clean`)**: Run `shiftw clean [target]` (preview with `shiftw clean --dry-run`) to remove unmodified ShiftWard-generated files, prune empty directories created by ShiftWard, and unset `core.hooksPath` if it points to `.githooks`. Modified ShiftWard files are kept and unrelated files (such as a pre-existing `.github/workflows/ci.yml`) are skipped. Pass `shiftw clean --force` to review and confirm each candidate file individually (`[y/N]`, default `N`) with its template-match status before deleting.
+- **Safe gate upgrade (`update-gate`)**: Run `shiftw update-gate [target]` (preview with `shiftw update-gate --dry-run`) to upgrade `scripts/check` and an existing `.githooks/pre-commit` while preserving `AGENTS.md`, `docs/`, and the `# --- Project Configuration ---` block in `scripts/check`. If the configuration markers were removed, it refuses to overwrite unless you also pass `--force`.
+- **Full overwrite (`--force`)**: `shiftw init --force` replaces all selected template files, including edited docs, scripts, and the hook. Preview with `shiftw init --force --dry-run`. It does not override an existing `core.hooksPath`.
+- **Git hooks**: At a Git root, `shiftw init` sets `git config core.hooksPath .githooks` only when writing a new gate and no existing hook setup is present. It preserves configured hook paths and non-sample hooks. To integrate manually, call `./scripts/check --fast` from your existing pre-commit hook. Because Git hook config is local, review `.githooks/pre-commit` after cloning before running `git config core.hooksPath .githooks`.
 
 ---
 
@@ -79,7 +79,7 @@ The gate detects stack checks at runtime (install dependencies in the environmen
 
 ### Custom checks & environment
 
-Configure project-specific checks inside `# --- Project Configuration ---` in `scripts/check` so changes survive `shiftw --update-gate`:
+Configure project-specific checks inside `# --- Project Configuration ---` in `scripts/check` so changes survive `shiftw update-gate`:
 
 - `CUSTOM_CHECKS` — Extra commands run from the repo root without a shell.
 - `AUTO_CHECKS = False` — Disable built-in stack auto-detection (including `--fast` Ruff) while keeping doc/safety guards and `CUSTOM_CHECKS`.

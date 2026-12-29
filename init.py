@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 TEMPLATES = ROOT / "templates"
-VERSION = "0.2.2"
+VERSION = "0.2.3"
 MANAGED_MARKERS = ("# shiftward-managed", ":: shiftward-managed")
 CONFIG_START = "# --- Project Configuration ---"
 CONFIG_END = "# -----------------------------"
@@ -186,7 +186,7 @@ def clean_target(target: Path, project_name: str, dry_run: bool, force: bool, pa
         for dst in to_remove:
             print(f"remove {dst.relative_to(target)}")
         for dst in kept:
-            print(f"keep   {dst.relative_to(target)} (modified ShiftWard file; pass --force to review and remove)")
+            print(f"keep   {dst.relative_to(target)} (modified ShiftWard file; pass 'shiftw clean --force' to review and remove)")
         for dst in skipped:
             print(f"skip   {dst.relative_to(target)} (not ShiftWard-managed)")
         if unhook_preview:
@@ -356,94 +356,17 @@ def manage(action: str) -> None:
     print("ShiftWard removed. Project files and hooks are unchanged.")
 
 
-def main(argv: list[str] | None = None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
-    if argv and argv[0] in ("update", "uninstall"):
-        command = argparse.ArgumentParser(prog=f"shiftw {argv[0]}", allow_abbrev=False)
-        if argv[0] == "uninstall":
-            command.add_argument("--purge", action="store_true", help="No separate user config to remove")
-        command.parse_args(argv[1:])
-        try:
-            manage(argv[0])
-        except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
-            sys.exit(f"ShiftWard {argv[0]} failed: {error}")
-        return 0
-    if argv == ["--version"]:
-        print(version_string())
-        return 0
-    parser = argparse.ArgumentParser(
-        epilog="Manage: shiftw --version | shiftw update | shiftw uninstall [--purge]",
-        prog="shiftw",
-        description="Initialize minimal, Shift-Left agent guidance in a repository.",
-    )
-    parser.add_argument("target", nargs="?", default=".", help="Target directory (default: .)")
-    parser.add_argument("--bio", action="store_true", help="Enable computational biology invariants and guards")
-    parser.add_argument("--ci", action="store_true", help="Add .github/workflows/ci.yml running ./scripts/check --strict")
-    parser.add_argument(
-        "--update-gate",
-        action="store_true",
-        help="Update scripts/check (and existing .githooks/pre-commit) while preserving docs and config",
-    )
-    parser.add_argument(
-        "--clean",
-        action="store_true",
-        help="Remove unmodified ShiftWard-generated files and unset .githooks (use --force for per-file interactive confirmation)",
-    )
-    parser.add_argument("--dry-run", action="store_true", help="Preview actions without modifying files")
-    parser.add_argument("--force", action="store_true", help="Overwrite existing files (or prompt per file with --clean)")
-    args = parser.parse_args(argv)
-
-    if args.update_gate and args.clean:
-        parser.error("--update-gate and --clean cannot be used together")
-
-    target = Path(args.target).resolve()
-    project_name = target.name
-    today = dt.date.today().isoformat()
-
-    if args.clean:
-        return clean_target(target, project_name, args.dry_run, args.force, parser)
-
-    mapping = make_mapping(project_name, today, args.bio)
-
-    if args.update_gate:
-        check_bin = target / "scripts" / "check"
-        hook_bin = target / ".githooks" / "pre-commit"
-        if check_bin.is_symlink() or not is_within(check_bin.resolve(), target):
-            parser.error(f"Refusing to write through a symlink: {check_bin}")
-        if not check_bin.is_file():
-            sys.exit("No existing scripts/check found. Run `shiftw` to initialize the project first.")
-        update_hook = hook_bin.exists() or hook_bin.is_symlink()
-        if update_hook and (hook_bin.is_symlink() or not is_within(hook_bin.resolve(), target)):
-            parser.error(f"Refusing to write through a symlink: {hook_bin}")
-
-        old_text = check_bin.read_text(encoding="utf-8")
-        config_block = extract_config_block(old_text)
-        if config_block is None and not args.force:
-            sys.exit(
-                "Existing scripts/check has no ShiftWard configuration block. "
-                "Review manually or pass --update-gate --force to reset it."
-            )
-        rendered_check = render((TEMPLATES / "scripts" / "check").read_text(encoding="utf-8"), mapping)
-        if config_block is not None and not args.force:
-            rendered_check = replace_config_block(rendered_check, config_block)
-
-        print("update scripts/check")
-        if update_hook:
-            print("update .githooks/pre-commit")
-        if args.dry_run:
-            print("dry-run complete (no files written)")
-            return 0
-
-        check_bin.write_text(rendered_check, encoding="utf-8")
-        check_bin.chmod(check_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-        if update_hook:
-            hook_content = render((TEMPLATES / "githooks" / "pre-commit").read_text(encoding="utf-8"), mapping)
-            hook_bin.write_text(hook_content, encoding="utf-8")
-            hook_bin.chmod(hook_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-
-        res = subprocess.run([sys.executable, str(check_bin), "--fast"], cwd=str(target), check=False)
-        return res.returncode
-
+def init_target(
+    target: Path,
+    project_name: str,
+    today: str,
+    bio: bool,
+    ci: bool,
+    dry_run: bool,
+    force: bool,
+    parser: argparse.ArgumentParser,
+) -> int:
+    mapping = make_mapping(project_name, today, bio)
     files: list[tuple[Path, Path, bool]] = [
         (TEMPLATES / "AGENTS.md", target / "AGENTS.md", False),
         (TEMPLATES / "docs" / "DESIGN.md", target / "docs" / "DESIGN.md", False),
@@ -452,34 +375,34 @@ def main(argv: list[str] | None = None) -> int:
         (TEMPLATES / "scripts" / "check", target / "scripts" / "check", True),
         (TEMPLATES / "githooks" / "pre-commit", target / ".githooks" / "pre-commit", True),
     ]
-    if args.bio:
+    if bio:
         files.append((TEMPLATES / "docs" / "EXPERIMENTS.md", target / "docs" / "EXPERIMENTS.md", False))
-    if args.ci:
+    if ci:
         files.append((TEMPLATES / "github" / "ci.yml", target / ".github" / "workflows" / "ci.yml", False))
 
-    if not args.dry_run:
+    if not dry_run:
         target.mkdir(parents=True, exist_ok=True)
 
     check_bin = target / "scripts" / "check"
-    write_check = args.force or not (check_bin.exists() or check_bin.is_symlink())
+    write_check = force or not (check_bin.exists() or check_bin.is_symlink())
     hook = hook_action(target) if write_check else "skip"
     for _, dst, _ in files:
-        if not args.force and (dst.exists() or dst.is_symlink()):
+        if not force and (dst.exists() or dst.is_symlink()):
             continue
         if dst.is_symlink() or not is_within(dst.resolve(), target):
             parser.error(f"Refusing to write through a symlink: {dst}")
     for src, dst, executable in files:
         rel = dst.relative_to(target)
-        if rel == Path(".githooks/pre-commit") and hook == "skip" and not args.force:
+        if rel == Path(".githooks/pre-commit") and hook == "skip" and not force:
             print(f"skip   {rel} (existing check, hooks or parent repo)")
             continue
         exists = dst.exists() or dst.is_symlink()
-        if exists and not args.force:
+        if exists and not force:
             print(f"skip   {rel} (exists)")
             continue
         action = "write " if not exists else "update"
         print(f"{action} {rel}")
-        if args.dry_run:
+        if dry_run:
             continue
         dst.parent.mkdir(parents=True, exist_ok=True)
         content = render(src.read_text(encoding="utf-8"), mapping)
@@ -492,7 +415,7 @@ def main(argv: list[str] | None = None) -> int:
         print("hook   git config core.hooksPath .githooks")
     else:
         print("note   hook configuration unchanged; review before enabling manually")
-    if args.dry_run:
+    if dry_run:
         print("dry-run complete (no files written)")
         return 0
 
@@ -506,6 +429,154 @@ def main(argv: list[str] | None = None) -> int:
         res = subprocess.run([sys.executable, str(check_bin), "--fast"], cwd=str(target), check=False)
         return res.returncode
     return 0
+
+
+def update_gate_target(
+    target: Path,
+    project_name: str,
+    today: str,
+    dry_run: bool,
+    force: bool,
+    parser: argparse.ArgumentParser,
+) -> int:
+    mapping = make_mapping(project_name, today, False)
+
+    check_bin = target / "scripts" / "check"
+    hook_bin = target / ".githooks" / "pre-commit"
+    if check_bin.is_symlink() or not is_within(check_bin.resolve(), target):
+        parser.error(f"Refusing to write through a symlink: {check_bin}")
+    if not check_bin.is_file():
+        sys.exit("No existing scripts/check found. Run 'shiftw init' to initialize the project first.")
+    update_hook = hook_bin.exists() or hook_bin.is_symlink()
+    if update_hook and (hook_bin.is_symlink() or not is_within(hook_bin.resolve(), target)):
+        parser.error(f"Refusing to write through a symlink: {hook_bin}")
+
+    old_text = check_bin.read_text(encoding="utf-8")
+    config_block = extract_config_block(old_text)
+    if config_block is None and not force:
+        sys.exit(
+            "Existing scripts/check has no ShiftWard configuration block. "
+            "Review manually or pass 'shiftw update-gate --force' to reset it."
+        )
+    rendered_check = render((TEMPLATES / "scripts" / "check").read_text(encoding="utf-8"), mapping)
+    if config_block is not None and not force:
+        rendered_check = replace_config_block(rendered_check, config_block)
+
+    print("update scripts/check")
+    if update_hook:
+        print("update .githooks/pre-commit")
+    if dry_run:
+        print("dry-run complete (no files written)")
+        return 0
+
+    check_bin.write_text(rendered_check, encoding="utf-8")
+    check_bin.chmod(check_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    if update_hook:
+        hook_content = render((TEMPLATES / "githooks" / "pre-commit").read_text(encoding="utf-8"), mapping)
+        hook_bin.write_text(hook_content, encoding="utf-8")
+        hook_bin.chmod(hook_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+    res = subprocess.run([sys.executable, str(check_bin), "--fast"], cwd=str(target), check=False)
+    return res.returncode
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    parser = argparse.ArgumentParser(
+        prog="shiftw",
+        description="Minimal, Shift-Left agent guidance and verification gate.",
+        allow_abbrev=False,
+    )
+    parser.add_argument("--version", action="store_true", help="Show ShiftWard version")
+    subparsers = parser.add_subparsers(
+        dest="command",
+        title="commands",
+        metavar="{init,update-gate,clean,update,uninstall}",
+    )
+
+    init_parser = subparsers.add_parser(
+        "init",
+        help="Initialize ShiftWard files and hooks",
+        description="Initialize minimal, Shift-Left agent guidance in a repository.",
+        allow_abbrev=False,
+    )
+    init_parser.add_argument("target", nargs="?", default=".", help="Target directory (default: .)")
+    init_parser.add_argument("--bio", action="store_true", help="Enable computational biology invariants and guards")
+    init_parser.add_argument("--ci", action="store_true", help="Add .github/workflows/ci.yml running ./scripts/check --strict")
+    init_parser.add_argument("--dry-run", action="store_true", help="Preview actions without modifying files")
+    init_parser.add_argument("--force", action="store_true", help="Overwrite existing files")
+
+    update_gate_parser = subparsers.add_parser(
+        "update-gate",
+        help="Upgrade scripts/check while preserving docs and config",
+        description="Update scripts/check (and existing .githooks/pre-commit) while preserving docs and config.",
+        allow_abbrev=False,
+    )
+    update_gate_parser.add_argument("target", nargs="?", default=".", help="Target directory (default: .)")
+    update_gate_parser.add_argument("--dry-run", action="store_true", help="Preview actions without modifying files")
+    update_gate_parser.add_argument("--force", action="store_true", help="Reset scripts/check even if configuration markers are missing")
+
+    clean_parser = subparsers.add_parser(
+        "clean",
+        help="Remove unmodified ShiftWard-generated files",
+        description="Remove unmodified ShiftWard-generated files and unset .githooks.",
+        allow_abbrev=False,
+    )
+    clean_parser.add_argument("target", nargs="?", default=".", help="Target directory (default: .)")
+    clean_parser.add_argument("--dry-run", action="store_true", help="Preview actions without modifying files")
+    clean_parser.add_argument("--force", action="store_true", help="Prompt per file before removing modified or unmanaged files")
+
+    subparsers.add_parser(
+        "update",
+        help="Update the ShiftWard installation",
+        allow_abbrev=False,
+    )
+    uninstall_parser = subparsers.add_parser(
+        "uninstall",
+        help="Remove the ShiftWard installation",
+        allow_abbrev=False,
+    )
+    uninstall_parser.add_argument("--purge", action="store_true", help="No separate user config to remove")
+
+    if not argv:
+        parser.print_help()
+        return 0
+
+    args = parser.parse_args(argv)
+    if args.version:
+        if args.command is not None:
+            parser.error("--version cannot be combined with a subcommand")
+        print(version_string())
+        return 0
+    if args.command is None:
+        parser.print_help()
+        return 0
+
+    if args.command in ("update", "uninstall"):
+        try:
+            manage(args.command)
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+            sys.exit(f"ShiftWard {args.command} failed: {error}")
+        return 0
+
+    target = Path(args.target).resolve()
+    project_name = target.name
+    today = dt.date.today().isoformat()
+
+    if args.command == "init":
+        return init_target(
+            target,
+            project_name,
+            today,
+            args.bio,
+            args.ci,
+            args.dry_run,
+            args.force,
+            init_parser,
+        )
+    if args.command == "clean":
+        return clean_target(target, project_name, args.dry_run, args.force, clean_parser)
+    return update_gate_target(target, project_name, today, args.dry_run, args.force, update_gate_parser)
 
 
 if __name__ == "__main__":

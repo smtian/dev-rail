@@ -5,7 +5,48 @@
 
 > **A line in `AGENTS.md` is a request. A failing `./scripts/check` is a check.**
 
-Stop repeating yourself to coding agents. ShiftWard drops one short rulebook (`AGENTS.md`), one verification gate (`./scripts/check`), and a pre-commit guard into any repository—zero external dependencies, Python 3.7+ stdlib + Git only.
+**Shift Left** means catching defects as early as possible—turning rules into automated types, linters, and tests that fail locally before code review instead of relying on prose reminders.
+
+ShiftWard gives any new or existing repository one short rulebook (`AGENTS.md`), one verification gate (`./scripts/check`), and a pre-commit guard so coding agents enforce invariants automatically—zero external dependencies, Python 3.7+ stdlib + Git only.
+
+## Quick start
+
+Install `shiftw` from `main` ([review installer](scripts/install.py); `https://senmao.org/shiftw.py` delegates to `scripts/install.py`):
+
+```sh
+curl -fsSL https://senmao.org/shiftw.py | python3 -
+```
+
+Or install directly from GitHub Raw:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/smtian/shift-ward/main/scripts/install.py | python3 -
+```
+
+Initialize any project (works offline once installed):
+
+```sh
+git init                 # New repository only
+shiftw init --dry-run    # Preview files and hook setup
+shiftw init              # Or: shiftw init --ci  /  shiftw init --bio --ci
+./scripts/check
+```
+
+## Agent prompts
+
+After running `shiftw init`, paste the prompt that matches your repository. Each prompt anchors the agent to ShiftWard's core rule: **a prose rule is a request; a failing `./scripts/check` is a check.**
+
+### New project
+
+> *"Follow ShiftWard strictly: a prose rule is a request, while a failing `./scripts/check` is a check. Read `AGENTS.md`, `docs/`, and `scripts/check`, replace the `TODO:` placeholders with our concrete goal, non-goals, and initial contracts (within doc line budgets), and wire our real toolchain into `# --- Project Configuration ---` in `scripts/check` until `./scripts/check --strict` passes. For all development, push invariants as far left as possible (type/lint → structural test → regression test), prove new checks fail before the fix (red → green), delete prose once automated, and never claim done until `./scripts/check` passes."*
+
+### Existing project
+
+> *"Adopt ShiftWard to govern ongoing work here without weakening existing tests or breaking local conventions. Inspect the codebase, tests, CI, and any existing agent/contributor docs, then fill in `AGENTS.md`, `docs/DESIGN.md` (the system as it exists today), and `docs/STATUS.md` concisely within budgets—extract enforceable rules from existing bloated docs into automated checks instead of copying prose. Wire our real verification suite into `# --- Project Configuration ---` in `scripts/check`, and enforce Shift-Left on every future change: smallest correct edit, earliest automated check with red → green proof, delete prose once automated, and `./scripts/check` green before claiming done."*
+
+### After a review mistake
+
+> *"Fix this and shift left. What earliest check (type, lint, or structural test) would have caught this entire class of bug before review? Add it to `./scripts/check`, prove it fails without the fix (red → green), and delete any prose rule it replaces."*
 
 ## See Shift-Left in 10 seconds
 
@@ -27,59 +68,12 @@ $ ./scripts/check
 - **Zero dependencies, harness-agnostic**: Pure Python 3.7+ stdlib and Git. Uses `AGENTS.md` as the single source of truth—symlink `CLAUDE.md` if your tool expects it.
 - **Safe by default**: Pre-commit blocks `.env` secrets, private keys, oversized binaries, and broken local doc links before they enter Git history.
 
-## Quick start
-
-Install `shiftw` from `main` ([review installer](scripts/install.py); `https://senmao.org/shiftw.py` delegates to `scripts/install.py`):
-
-```sh
-curl -fsSL https://senmao.org/shiftw.py | python3 -
-```
-
-Or install directly from GitHub Raw:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/smtian/shift-ward/main/scripts/install.py | python3 -
-```
-
-Initialize any project (works offline once installed):
-
-```sh
-git init                 # New repository only
-shiftw --dry-run         # Preview files and hook setup
-shiftw                   # Or: shiftw --ci  /  shiftw --bio --ci
-./scripts/check
-```
-
-```text
-$ shiftw --dry-run
-write  AGENTS.md
-write  docs/DESIGN.md
-write  docs/STATUS.md
-write  docs/LESSONS.md
-write  scripts/check
-write  .githooks/pre-commit
-hook   git config core.hooksPath .githooks
-dry-run complete (no files written)
-
-$ ./scripts/check
-[PASS] ruff
-[PASS] mypy
-[PASS] pytest
-[PASS] scripts/check (full)
-```
-
-## The Shift-Left review prompt
-
-Whenever you catch an agent mistake in review, close the loop with one prompt:
-
-> *"Fix this and shift left. What earliest check (type, lint, or test) would have caught this class of bug before review? Add it, prove it fails without the fix, and delete any prose rule it replaces."*
-
 ## Documentation
 
 | Guide | What's inside |
 | --- | --- |
 | [Shift-Left Guide](docs/SHIFT_LEFT.md) | Philosophy, check hierarchy, worked red → green examples, and keeping `AGENTS.md` / `docs/LESSONS.md` lean |
-| [CLI & Gate Reference](docs/REFERENCE.md) | Offline install, `shiftw update` / `uninstall`, `--clean` undo, safe `--update-gate` upgrades, `--fast` / `--strict` modes, stacks, `CUSTOM_CHECKS`, `AUTO_CHECKS`, `CHECK_ENV`, `IGNORE_SAFETY_PATHS`, `--ci` / `--bio`, and `CLAUDE.md` bridging |
+| [CLI & Gate Reference](docs/REFERENCE.md) | Offline install, `shiftw update` / `uninstall`, `shiftw clean` undo, safe `shiftw update-gate` upgrades, `--fast` / `--strict` modes, stacks, `CUSTOM_CHECKS`, `AUTO_CHECKS`, `CHECK_ENV`, `IGNORE_SAFETY_PATHS`, `--ci` / `--bio`, and `CLAUDE.md` bridging |
 
 ## Contributing & license
 

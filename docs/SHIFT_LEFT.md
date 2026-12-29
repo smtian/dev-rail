@@ -2,9 +2,12 @@
 
 > **Fix the error, then fix the process that let the error slip through.**
 
-Every time a human catches an agent mistake in code review, you have two choices:
-1. Patch the bug and add another reminder sentence to `AGENTS.md`.
-2. **Shift left**—move detection as early as possible so the agent hits a failing build on that *entire class* of bug before you ever review it.
+Shift-Left starts on **day one**, not only after a bad review:
+- **New projects**: Establish contracts, types, linters, and `./scripts/check --strict` up front so invariants are enforced by code from the first commit.
+- **Existing projects**: Govern ongoing changes without weakening existing tests; extract enforceable rules out of bloated docs into automated checks instead of copying prose into `AGENTS.md`.
+- **After a review mistake**: Patch the bug, then **shift left**—move detection as early as possible so the agent hits a failing build on that *entire class* of bug before you ever review it.
+
+See the ready-to-paste [Agent prompts](../README.md#agent-prompts) in `README.md` for all three workflows.
 
 ## Check hierarchy
 

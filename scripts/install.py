@@ -172,7 +172,7 @@ def install():
             print(f'To use this installation, add "{bin_dir}" to your PATH.')
         else:
             print('To use this installation, run: export PATH="$HOME/.local/bin:$PATH"')
-    print("In your project, run: shiftw --dry-run")
+    print("In your project, run: shiftw init --dry-run")
 
 
 if __name__ == "__main__":

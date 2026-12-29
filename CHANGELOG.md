@@ -2,6 +2,15 @@
 
 All notable changes to ShiftWard are documented in this file.
 
+## [0.2.3] - 2026-12-29
+
+### Changed
+- Switch CLI to pure subcommands (`shiftw init`, `shiftw update-gate`, `shiftw clean`, `shiftw update`, `shiftw uninstall`), removing implicit current-directory initialization and legacy top-level `--clean` / `--update-gate` flags. Running bare `shiftw` now prints usage help and exits `0` without modifying files.
+
+### Added
+- Dedicated **Shift-Left Rules (Non-Negotiable)** section in `templates/AGENTS.md` enforcing the Shift-Left ladder, red → green proof, prose deletion once automated, and `./scripts/check` as the sole completion gate.
+- Concise English **Agent prompts** in `README.md` covering new project initialization, existing project adoption, and post-review Shift-Left loops.
+
 ## [0.2.2] - 2026-12-29
 
 ### Changed

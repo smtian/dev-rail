@@ -36,13 +36,44 @@ def init_git(repo: Path) -> None:
 
 
 class DevGuidanceTests(unittest.TestCase):
+    def test_explicit_subcommands_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "no-accidental-init"
+            repo.mkdir()
+            init_git(repo)
+
+            # Bare shiftw prints help and touches nothing
+            bare = run([sys.executable, str(INIT_PY)], repo)
+            self.assertEqual(bare.returncode, 0, bare.stderr)
+            self.assertIn("init", bare.stdout)
+            self.assertIn("update-gate", bare.stdout)
+            self.assertIn("clean", bare.stdout)
+            self.assertFalse((repo / "AGENTS.md").exists())
+            self.assertFalse((repo / "scripts/check").exists())
+
+            # Bare paths and removed legacy top-level flags are rejected and touch nothing
+            for bad_args in ([str(repo)], ["--dry-run"], ["--bio"], ["--clean"], ["--update-gate"]):
+                res = run([sys.executable, str(INIT_PY), *bad_args], repo)
+                self.assertNotEqual(res.returncode, 0, f"Expected failure for {bad_args}")
+                self.assertFalse((repo / "AGENTS.md").exists())
+
+            # Explicit `shiftw init` initializes the current directory
+            ok = run([sys.executable, str(INIT_PY), "init"], repo)
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            self.assertTrue((repo / "AGENTS.md").exists())
+
+            # `shiftw init update` initializes a directory literally named "update"
+            literal_update = run([sys.executable, str(INIT_PY), "init", "update"], Path(tmp))
+            self.assertEqual(literal_update.returncode, 0, literal_update.stdout + literal_update.stderr)
+            self.assertTrue((Path(tmp) / "update" / "AGENTS.md").exists())
+
     def test_default_init_and_real_commit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "demo-cli"
             repo.mkdir()
             init_git(repo)
 
-            res = run([sys.executable, str(INIT_PY), str(repo)], ROOT)
+            res = run([sys.executable, str(INIT_PY), "init", str(repo)], ROOT)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
             expected = [
@@ -78,7 +109,7 @@ class DevGuidanceTests(unittest.TestCase):
             repo.mkdir()
             init_git(repo)
 
-            res = run([sys.executable, str(INIT_PY), str(repo), "--bio", "--ci"], ROOT)
+            res = run([sys.executable, str(INIT_PY), "init", str(repo), "--bio", "--ci"], ROOT)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             self.assertTrue((repo / "docs/EXPERIMENTS.md").exists())
             self.assertTrue((repo / ".github/workflows/ci.yml").exists())
@@ -90,16 +121,16 @@ class DevGuidanceTests(unittest.TestCase):
             repo = Path(tmp) / "existing-repo"
             repo.mkdir()
 
-            dry = run([sys.executable, str(INIT_PY), str(repo), "--dry-run"], ROOT)
+            dry = run([sys.executable, str(INIT_PY), "init", str(repo), "--dry-run"], ROOT)
             self.assertEqual(dry.returncode, 0)
             self.assertFalse((repo / "AGENTS.md").exists())
 
             (repo / "AGENTS.md").write_text("# Custom AGENTS\n", encoding="utf-8")
-            res = run([sys.executable, str(INIT_PY), str(repo)], ROOT)
+            res = run([sys.executable, str(INIT_PY), "init", str(repo)], ROOT)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             self.assertEqual((repo / "AGENTS.md").read_text(encoding="utf-8"), "# Custom AGENTS\n")
 
-            forced = run([sys.executable, str(INIT_PY), str(repo), "--force"], ROOT)
+            forced = run([sys.executable, str(INIT_PY), "init", str(repo), "--force"], ROOT)
             self.assertEqual(forced.returncode, 0)
             self.assertIn("existing-repo", (repo / "AGENTS.md").read_text(encoding="utf-8"))
 
@@ -108,7 +139,7 @@ class DevGuidanceTests(unittest.TestCase):
             repo = Path(tmp) / "doc-gate"
             repo.mkdir()
             init_git(repo)
-            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+            self.assertEqual(run([sys.executable, str(INIT_PY), "init", str(repo)], ROOT).returncode, 0)
 
             # Exceed AGENTS.md line budget (>100 lines)
             (repo / "AGENTS.md").write_text("# AGENTS\n" + "line\n" * 105, encoding="utf-8")
@@ -118,7 +149,7 @@ class DevGuidanceTests(unittest.TestCase):
             self.assertIn("AGENTS.md is 106 lines", commit.stderr)
 
             # Fix AGENTS.md, break a link in docs/DESIGN.md
-            run([sys.executable, str(INIT_PY), str(repo), "--force"], ROOT)
+            run([sys.executable, str(INIT_PY), "init", str(repo), "--force"], ROOT)
             (repo / "docs/DESIGN.md").write_text("# Design\nSee [missing](NO_SUCH_FILE.md).\n", encoding="utf-8")
             res = run(check_cmd(repo, "--fast"), repo)
             self.assertNotEqual(res.returncode, 0)
@@ -129,7 +160,7 @@ class DevGuidanceTests(unittest.TestCase):
             repo = Path(tmp) / "bio-safety"
             repo.mkdir()
             init_git(repo)
-            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo), "--bio"], ROOT).returncode, 0)
+            self.assertEqual(run([sys.executable, str(INIT_PY), "init", str(repo), "--bio"], ROOT).returncode, 0)
 
             # Block .env
             (repo / ".env").write_text("SECRET=123\n", encoding="utf-8")
@@ -180,7 +211,7 @@ class DevGuidanceTests(unittest.TestCase):
             repo = Path(tmp)
             init_git(repo)
             run(["git", "config", "core.hooksPath", "custom-hooks"], repo)
-            result = run([sys.executable, str(INIT_PY)], repo)
+            result = run([sys.executable, str(INIT_PY), "init"], repo)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(run(["git", "config", "core.hooksPath"], repo).stdout.strip(), "custom-hooks")
             self.assertFalse((repo / ".githooks/pre-commit").exists())
@@ -190,7 +221,7 @@ class DevGuidanceTests(unittest.TestCase):
             init_git(repo)
             hook = repo / ".git/hooks/pre-commit"
             hook.write_text("#!/bin/sh\nexit 1\n")
-            result = run([sys.executable, str(INIT_PY)], repo)
+            result = run([sys.executable, str(INIT_PY), "init"], repo)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(run(["git", "config", "--get", "core.hooksPath"], repo).returncode, 1)
 
@@ -199,7 +230,7 @@ class DevGuidanceTests(unittest.TestCase):
             init_git(repo)
             (repo / "scripts").mkdir()
             (repo / "scripts/check").write_text("raise SystemExit(99)\n")
-            result = run([sys.executable, str(INIT_PY)], repo)
+            result = run([sys.executable, str(INIT_PY), "init"], repo)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertFalse((repo / ".githooks/pre-commit").exists())
             self.assertEqual(run(["git", "config", "--get", "core.hooksPath"], repo).returncode, 1)
@@ -209,14 +240,14 @@ class DevGuidanceTests(unittest.TestCase):
             repo = Path(tmp)
             init_git(repo)
             child = repo / "child"
-            result = run([sys.executable, str(INIT_PY), str(child)], repo)
+            result = run([sys.executable, str(INIT_PY), "init", str(child)], repo)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(run(["git", "config", "--get", "core.hooksPath"], repo).returncode, 1)
 
             target = repo / "other"
             target.mkdir()
             (target / "scripts").symlink_to(repo, target_is_directory=True)
-            result = run([sys.executable, str(INIT_PY), str(target)], repo)
+            result = run([sys.executable, str(INIT_PY), "init", str(target)], repo)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("symlink", result.stderr)
             self.assertFalse((repo / "check").exists())
@@ -226,7 +257,7 @@ class DevGuidanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             init_git(repo)
-            self.assertEqual(run([sys.executable, str(INIT_PY)], repo).returncode, 0)
+            self.assertEqual(run([sys.executable, str(INIT_PY), "init"], repo).returncode, 0)
             path = repo / ("key with spaces.txt" if os.name == "nt" else "key\nwith spaces.txt")
             marker = "-----BEGIN RSA PRIVATE KEY-----\n"
             path.write_text(marker)
@@ -247,7 +278,7 @@ class DevGuidanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             init_git(repo)
-            self.assertEqual(run([sys.executable, str(INIT_PY)], repo).returncode, 0)
+            self.assertEqual(run([sys.executable, str(INIT_PY), "init"], repo).returncode, 0)
             full = run(check_cmd(repo), repo)
             self.assertEqual(full.returncode, 0)
             self.assertIn("[PARTIAL]", full.stdout)
@@ -289,7 +320,7 @@ class DevGuidanceTests(unittest.TestCase):
             repo = Path(tmp) / "py-proj"
             repo.mkdir()
             init_git(repo)
-            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+            self.assertEqual(run([sys.executable, str(INIT_PY), "init", str(repo)], ROOT).returncode, 0)
 
             # Add pyproject.toml + failing pytest test after init
             (repo / "pyproject.toml").write_text("[project]\nname = 'py-proj'\n", encoding="utf-8")
@@ -303,7 +334,7 @@ class DevGuidanceTests(unittest.TestCase):
             repo = Path(tmp) / "go-proj"
             repo.mkdir()
             init_git(repo)
-            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+            self.assertEqual(run([sys.executable, str(INIT_PY), "init", str(repo)], ROOT).returncode, 0)
             agents = repo / "AGENTS.md"
             agents.write_text(agents.read_text().replace("TODO:", "Done:"), encoding="utf-8")
             (repo / "go.mod").write_text("module example.com/goproj\n\ngo 1.22\n", encoding="utf-8")
@@ -337,7 +368,7 @@ class DevGuidanceTests(unittest.TestCase):
             repo = Path(tmp) / "upgrade-repo"
             repo.mkdir()
             init_git(repo)
-            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+            self.assertEqual(run([sys.executable, str(INIT_PY), "init", str(repo)], ROOT).returncode, 0)
 
             (repo / "AGENTS.md").write_text("# Custom AGENTS\n", encoding="utf-8")
             (repo / "docs/DESIGN.md").write_text("# Custom Design\n", encoding="utf-8")
@@ -355,12 +386,12 @@ class DevGuidanceTests(unittest.TestCase):
             )
             (repo / "scripts/check").write_text(old_gate, encoding="utf-8")
 
-            dry = run([sys.executable, str(INIT_PY), str(repo), "--update-gate", "--dry-run"], ROOT)
+            dry = run([sys.executable, str(INIT_PY), "update-gate", str(repo), "--dry-run"], ROOT)
             self.assertEqual(dry.returncode, 0, dry.stderr)
             self.assertIn("update scripts/check", dry.stdout)
             self.assertIn("OLD_SENTINEL", (repo / "scripts/check").read_text(encoding="utf-8"))
 
-            upgraded = run([sys.executable, str(INIT_PY), str(repo), "--update-gate"], ROOT)
+            upgraded = run([sys.executable, str(INIT_PY), "update-gate", str(repo)], ROOT)
             self.assertEqual(upgraded.returncode, 0, upgraded.stdout + upgraded.stderr)
             self.assertEqual((repo / "AGENTS.md").read_text(encoding="utf-8"), "# Custom AGENTS\n")
             self.assertEqual((repo / "docs/DESIGN.md").read_text(encoding="utf-8"), "# Custom Design\n")
@@ -375,11 +406,11 @@ class DevGuidanceTests(unittest.TestCase):
 
             # Refuse when configuration markers are missing unless --force is passed
             (repo / "scripts/check").write_text("#!/usr/bin/env python3\nprint('custom')\n", encoding="utf-8")
-            refused = run([sys.executable, str(INIT_PY), str(repo), "--update-gate"], ROOT)
+            refused = run([sys.executable, str(INIT_PY), "update-gate", str(repo)], ROOT)
             self.assertNotEqual(refused.returncode, 0)
             self.assertIn("no ShiftWard configuration block", refused.stderr)
 
-            forced = run([sys.executable, str(INIT_PY), str(repo), "--update-gate", "--force"], ROOT)
+            forced = run([sys.executable, str(INIT_PY), "update-gate", str(repo), "--force"], ROOT)
             self.assertEqual(forced.returncode, 0, forced.stdout + forced.stderr)
             self.assertEqual((repo / "AGENTS.md").read_text(encoding="utf-8"), "# Custom AGENTS\n")
             self.assertIn("# --- Project Configuration ---", (repo / "scripts/check").read_text(encoding="utf-8"))
@@ -387,21 +418,21 @@ class DevGuidanceTests(unittest.TestCase):
     def test_version_output_and_non_git_fallback(self) -> None:
         res = run([sys.executable, str(INIT_PY), "--version"], ROOT)
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertTrue(res.stdout.strip().startswith("ShiftWard 0.2.2"))
+        self.assertTrue(res.stdout.strip().startswith("ShiftWard 0.2.3"))
 
         with tempfile.TemporaryDirectory() as tmp:
             standalone = Path(tmp) / "init.py"
             shutil.copy(INIT_PY, standalone)
             res_nogit = run([sys.executable, str(standalone), "--version"], Path(tmp))
             self.assertEqual(res_nogit.returncode, 0, res_nogit.stderr)
-            self.assertEqual(res_nogit.stdout.strip(), "ShiftWard 0.2.2")
+            self.assertEqual(res_nogit.stdout.strip(), "ShiftWard 0.2.3")
 
     def test_node_package_managers_and_invalid_json(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "node-proj"
             repo.mkdir()
             init_git(repo)
-            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+            self.assertEqual(run([sys.executable, str(INIT_PY), "init", str(repo)], ROOT).returncode, 0)
 
             (repo / "package.json").write_text("{invalid json", encoding="utf-8")
             bad = run(check_cmd(repo), repo)
@@ -425,7 +456,7 @@ class DevGuidanceTests(unittest.TestCase):
             repo = Path(tmp) / "safety-venv"
             repo.mkdir()
             init_git(repo)
-            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+            self.assertEqual(run([sys.executable, str(INIT_PY), "init", str(repo)], ROOT).returncode, 0)
 
             fixture = repo / "tests" / "fixtures" / "fake.pem"
             fixture.parent.mkdir(parents=True)
@@ -467,7 +498,7 @@ class DevGuidanceTests(unittest.TestCase):
             repo = Path(tmp) / "ts-proj"
             repo.mkdir()
             init_git(repo)
-            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+            self.assertEqual(run([sys.executable, str(INIT_PY), "init", str(repo)], ROOT).returncode, 0)
 
             (repo / "package.json").write_text(
                 '{"scripts": {"lint": "echo lint-ok", "typecheck": "echo ts-ok", "test": "echo test-ok"}}',
@@ -495,7 +526,7 @@ class DevGuidanceTests(unittest.TestCase):
             repo = Path(tmp) / "typed-py"
             repo.mkdir()
             init_git(repo)
-            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+            self.assertEqual(run([sys.executable, str(INIT_PY), "init", str(repo)], ROOT).returncode, 0)
             agents = repo / "AGENTS.md"
             agents.write_text(agents.read_text(encoding="utf-8").replace("TODO:", "Done:"), encoding="utf-8")
 
@@ -552,26 +583,26 @@ class DevGuidanceTests(unittest.TestCase):
             user_doc.write_text("# My own notes\n", encoding="utf-8")
 
             # Accidentally initialize with --bio --ci
-            res = run([sys.executable, str(INIT_PY), str(repo), "--bio", "--ci"], ROOT)
+            res = run([sys.executable, str(INIT_PY), "init", str(repo), "--bio", "--ci"], ROOT)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             self.assertEqual(run(["git", "config", "--local", "--get", "core.hooksPath"], repo).stdout.strip(), ".githooks")
 
             # Dry run previews removals without deleting anything
-            dry = run([sys.executable, str(INIT_PY), str(repo), "--clean", "--dry-run"], ROOT)
+            dry = run([sys.executable, str(INIT_PY), "clean", str(repo), "--dry-run"], ROOT)
             self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
             self.assertIn("remove AGENTS.md", dry.stdout)
             self.assertIn("unhook git config --local --unset core.hooksPath", dry.stdout)
             self.assertTrue((repo / "AGENTS.md").exists())
 
-            # Edit AGENTS.md (keeping ShiftWard signature) to verify --clean keeps modified files by default
+            # Edit AGENTS.md (keeping ShiftWard signature) to verify clean keeps modified files by default
             (repo / "AGENTS.md").write_text(
                 (repo / "AGENTS.md").read_text(encoding="utf-8") + "\n- Custom note\n",
                 encoding="utf-8",
             )
 
-            cleaned = run([sys.executable, str(INIT_PY), str(repo), "--clean"], ROOT)
+            cleaned = run([sys.executable, str(INIT_PY), "clean", str(repo)], ROOT)
             self.assertEqual(cleaned.returncode, 0, cleaned.stdout + cleaned.stderr)
-            self.assertIn("keep   AGENTS.md (modified ShiftWard file; pass --force to review and remove)", cleaned.stdout)
+            self.assertIn("keep   AGENTS.md (modified ShiftWard file; pass 'shiftw clean --force' to review and remove)", cleaned.stdout)
             self.assertTrue((repo / "AGENTS.md").exists())
             self.assertTrue(user_doc.exists())
             self.assertFalse((repo / "docs" / "DESIGN.md").exists())
@@ -581,9 +612,9 @@ class DevGuidanceTests(unittest.TestCase):
             self.assertFalse((repo / ".github").exists())
             self.assertEqual(run(["git", "config", "--local", "--get", "core.hooksPath"], repo).returncode, 1)
 
-            # --clean --force prompts per file and removes AGENTS.md when confirmed with y
+            # clean --force prompts per file and removes AGENTS.md when confirmed with y
             forced = subprocess.run(
-                [sys.executable, str(INIT_PY), str(repo), "--clean", "--force"],
+                [sys.executable, str(INIT_PY), "clean", str(repo), "--force"],
                 cwd=str(ROOT),
                 input="y\n",
                 capture_output=True,
@@ -593,10 +624,6 @@ class DevGuidanceTests(unittest.TestCase):
             self.assertIn("Remove AGENTS.md [modified ShiftWard file]? [y/N]:", forced.stdout)
             self.assertFalse((repo / "AGENTS.md").exists())
             self.assertTrue(user_doc.exists())
-
-            # Mutual exclusion check
-            conflict = run([sys.executable, str(INIT_PY), str(repo), "--clean", "--update-gate"], ROOT)
-            self.assertNotEqual(conflict.returncode, 0)
 
     def test_clean_force_prompts_per_file_and_protects_user_ci(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -608,22 +635,22 @@ class DevGuidanceTests(unittest.TestCase):
             ci_file.write_text("name: User Custom CI\non: [push]\n", encoding="utf-8")
 
             # Accidentally run shiftw in a repo with its own CI workflow
-            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+            self.assertEqual(run([sys.executable, str(INIT_PY), "init", str(repo)], ROOT).returncode, 0)
             # Slightly edit ShiftWard's AGENTS.md so it becomes a modified ShiftWard file
             agents = repo / "AGENTS.md"
             agents.write_text(agents.read_text(encoding="utf-8") + "\n- Extra note\n", encoding="utf-8")
 
-            # Non-force --clean skips foreign ci.yml and keeps modified AGENTS.md
-            non_force = run([sys.executable, str(INIT_PY), str(repo), "--clean"], ROOT)
+            # Non-force clean skips foreign ci.yml and keeps modified AGENTS.md
+            non_force = run([sys.executable, str(INIT_PY), "clean", str(repo)], ROOT)
             self.assertEqual(non_force.returncode, 0, non_force.stdout + non_force.stderr)
             self.assertIn("not ShiftWard-managed", non_force.stdout)
             self.assertTrue(ci_file.exists())
             self.assertTrue(agents.exists())
             self.assertFalse((repo / "scripts" / "check").exists())
 
-            # --clean --force with empty stdin (EOF) defaults to N and deletes nothing
+            # clean --force with empty stdin (EOF) defaults to N and deletes nothing
             eof_res = subprocess.run(
-                [sys.executable, str(INIT_PY), str(repo), "--clean", "--force"],
+                [sys.executable, str(INIT_PY), "clean", str(repo), "--force"],
                 cwd=str(ROOT),
                 input="",
                 capture_output=True,
@@ -634,9 +661,9 @@ class DevGuidanceTests(unittest.TestCase):
             self.assertTrue(agents.exists())
             self.assertIn("WARNING: not ShiftWard-managed", eof_res.stdout)
 
-            # --clean --force with y for AGENTS.md and n for user's ci.yml
+            # clean --force with y for AGENTS.md and n for user's ci.yml
             interactive = subprocess.run(
-                [sys.executable, str(INIT_PY), str(repo), "--clean", "--force"],
+                [sys.executable, str(INIT_PY), "clean", str(repo), "--force"],
                 cwd=str(ROOT),
                 input="y\nn\n",
                 capture_output=True,
@@ -652,7 +679,7 @@ class DevGuidanceTests(unittest.TestCase):
             repo = Path(tmp) / "mixed-go-repo"
             repo.mkdir()
             init_git(repo)
-            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+            self.assertEqual(run([sys.executable, str(INIT_PY), "init", str(repo)], ROOT).returncode, 0)
             (repo / "go.mod").write_text("module example.com/mixed\n\ngo 1.22\n", encoding="utf-8")
             pty_test = repo / "tests" / "pty" / "test_pty_matrix.py"
             pty_test.parent.mkdir(parents=True)
@@ -675,7 +702,7 @@ class DevGuidanceTests(unittest.TestCase):
             repo = Path(tmp) / "env-repo"
             repo.mkdir()
             init_git(repo)
-            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+            self.assertEqual(run([sys.executable, str(INIT_PY), "init", str(repo)], ROOT).returncode, 0)
 
             # Create a mock bin directory outside PATH containing a fake ruff tool
             mock_bin = repo / "mockbin"
