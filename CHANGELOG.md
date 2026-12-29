@@ -2,6 +2,13 @@
 
 All notable changes to DevRail are documented in this file.
 
+## [Unreleased]
+
+### Added
+- Auto-detection of Node `typecheck` scripts in `templates/scripts/check` (`lint → typecheck → check → test`).
+- Opt-in auto-detection of configured Python type checkers (`mypy`, `basedpyright`, `pyright`, `ty`) in `templates/scripts/check` via `uv`, `pixi`, `.venv`, or `PATH`, running before `pytest`.
+- Shift-Left feedback loop guidance in `templates/AGENTS.md`, `templates/docs/LESSONS.md`, and `README.md` (check hierarchy, proving checks fail without the fix, and pruning automated prose rules).
+
 ## [0.1.0] - 2026-12-28
 
 ### Added

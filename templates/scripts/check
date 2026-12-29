@@ -151,11 +151,51 @@ def check_git_safety(staged) -> list[str]:
     return errs
 
 
+def resolve_python_tool(name: str, args: list[str]) -> tuple[str, list[str] | None]:
+    if (ROOT / "uv.lock").exists() and shutil.which("uv"):
+        return name, ["uv", "run", name, *args]
+    if (ROOT / "pixi.toml").exists() and shutil.which("pixi"):
+        return name, ["pixi", "run", name, *args]
+    venv_tool = find_venv_tool(name)
+    if venv_tool:
+        return name, [venv_tool, *args]
+    path_tool = shutil.which(name)
+    if path_tool:
+        return name, [path_tool, *args]
+    return f"{name} unavailable", None
+
+
+def python_typecheck_checks(pyproject_text: str):
+    if (ROOT / "mypy.ini").exists() or (ROOT / ".mypy.ini").exists() or re.search(r"^\[tool\.mypy(?:\.|\]|\s)", pyproject_text, re.M):
+        yield resolve_python_tool("mypy", ["."])
+
+    has_basedpyright = bool(re.search(r"^\[tool\.basedpyright(?:\.|\]|\s)", pyproject_text, re.M))
+    has_pyright = (ROOT / "pyrightconfig.json").exists() or bool(re.search(r"^\[tool\.pyright(?:\.|\]|\s)", pyproject_text, re.M))
+    if has_basedpyright:
+        yield resolve_python_tool("basedpyright", [])
+    elif has_pyright:
+        label, cmd = resolve_python_tool("pyright", [])
+        if cmd is None:
+            alt_label, alt_cmd = resolve_python_tool("basedpyright", [])
+            if alt_cmd is not None:
+                label, cmd = alt_label, alt_cmd
+        yield label, cmd
+
+    if (ROOT / "ty.toml").exists() or re.search(r"^\[tool\.ty(?:\.|\]|\s)", pyproject_text, re.M):
+        yield resolve_python_tool("ty", ["check"])
+
+
 def project_checks(errs: list[str]):
-    if (ROOT / "pyproject.toml").exists():
+    pyproject = ROOT / "pyproject.toml"
+    pyproject_text = pyproject.read_text(encoding="utf-8") if pyproject.exists() else ""
+    if pyproject.exists():
         ruff = find_venv_tool("ruff") or shutil.which("ruff")
         if ruff:
             yield "ruff", [ruff, "check", "."]
+
+    yield from python_typecheck_checks(pyproject_text)
+
+    if pyproject.exists():
         if (ROOT / "tests").is_dir():
             venv_pytest = find_venv_tool("pytest")
             if (ROOT / "uv.lock").exists() and shutil.which("uv"):
@@ -204,7 +244,7 @@ raise SystemExit(not unittest.TextTestRunner().run(suite).wasSuccessful())
                     pm = "bun"
                 else:
                     pm = "npm"
-                for key in ("lint", "check", "test"):
+                for key in ("lint", "typecheck", "check", "test"):
                     val = scripts.get(key, "")
                     if val and "no test specified" not in val:
                         yield f"{pm} {key}", [pm, "run", key]

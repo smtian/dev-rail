@@ -458,6 +458,86 @@ class DevGuidanceTests(unittest.TestCase):
             self.assertIn("venv-pytest-ran", res.stdout)
             self.assertIn("[PASS] pytest", res.stdout)
 
+    def test_node_typecheck_script_detection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "ts-proj"
+            repo.mkdir()
+            init_git(repo)
+            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+
+            (repo / "package.json").write_text(
+                '{"scripts": {"lint": "echo lint-ok", "typecheck": "echo ts-ok", "test": "echo test-ok"}}',
+                encoding="utf-8",
+            )
+            res = run(check_cmd(repo), repo)
+            combined = res.stdout + res.stderr
+            self.assertIn("npm lint", combined)
+            self.assertIn("npm typecheck", combined)
+            self.assertIn("npm test", combined)
+            self.assertLess(combined.index("npm lint"), combined.index("npm typecheck"))
+            self.assertLess(combined.index("npm typecheck"), combined.index("npm test"))
+
+    def test_python_opt_in_typecheck_detection(self) -> None:
+        def make_fake_tool(venv_dir: Path, name: str, marker: str) -> None:
+            if os.name == "nt":
+                tool = venv_dir / f"{name}.cmd"
+                tool.write_text(f"@echo off\r\necho {marker} %*\r\n", encoding="utf-8")
+            else:
+                tool = venv_dir / name
+                tool.write_text(f"#!/bin/sh\necho {marker} \"$@\"\n", encoding="utf-8")
+                tool.chmod(tool.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "typed-py"
+            repo.mkdir()
+            init_git(repo)
+            self.assertEqual(run([sys.executable, str(INIT_PY), str(repo)], ROOT).returncode, 0)
+            agents = repo / "AGENTS.md"
+            agents.write_text(agents.read_text(encoding="utf-8").replace("TODO:", "Done:"), encoding="utf-8")
+
+            (repo / "tests").mkdir()
+            venv_dir = repo / ".venv" / ("Scripts" if os.name == "nt" else "bin")
+            venv_dir.mkdir(parents=True)
+            make_fake_tool(venv_dir, "mypy", "venv-mypy-ran")
+            make_fake_tool(venv_dir, "ty", "venv-ty-ran")
+            make_fake_tool(venv_dir, "pytest", "venv-pytest-ran")
+
+            # Unconfigured pyproject.toml must NOT invoke mypy or ty even if present in .venv
+            (repo / "pyproject.toml").write_text("[project]\nname = 'typed-py'\n", encoding="utf-8")
+            base = run(check_cmd(repo), repo)
+            self.assertEqual(base.returncode, 0, base.stdout + base.stderr)
+            self.assertNotIn("venv-mypy-ran", base.stdout)
+            self.assertNotIn("venv-ty-ran", base.stdout)
+            self.assertIn("[PASS] pytest", base.stdout)
+
+            # Configuring [tool.mypy] and ty.toml runs both before pytest
+            (repo / "pyproject.toml").write_text(
+                "[project]\nname = 'typed-py'\n\n[tool.mypy]\nstrict = true\n",
+                encoding="utf-8",
+            )
+            (repo / "ty.toml").write_text("[environment]\n", encoding="utf-8")
+            configured = run(check_cmd(repo, "--strict"), repo)
+            self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
+            self.assertIn("venv-mypy-ran .", configured.stdout)
+            self.assertIn("venv-ty-ran check", configured.stdout)
+            self.assertLess(configured.stdout.index("[PASS] mypy"), configured.stdout.index("[PASS] pytest"))
+            self.assertLess(configured.stdout.index("[PASS] ty"), configured.stdout.index("[PASS] pytest"))
+
+            # Configured pyright without binary emits [SKIP] and fails in --strict
+            (repo / "pyrightconfig.json").write_text("{}\n", encoding="utf-8")
+            env = os.environ.copy()
+            git_path = shutil.which("git")
+            env["PATH"] = str(Path(git_path).parent) if git_path else ""
+            partial = subprocess.run(check_cmd(repo), cwd=str(repo), capture_output=True, text=True, env=env)
+            self.assertEqual(partial.returncode, 0, partial.stdout + partial.stderr)
+            self.assertIn("[SKIP] pyright unavailable", partial.stdout)
+            self.assertIn("[PARTIAL]", partial.stdout)
+            strict_miss = subprocess.run(
+                check_cmd(repo, "--strict"), cwd=str(repo), capture_output=True, text=True, env=env
+            )
+            self.assertNotEqual(strict_miss.returncode, 0)
+            self.assertIn("[SKIP] pyright unavailable", strict_miss.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
